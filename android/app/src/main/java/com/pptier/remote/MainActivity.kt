@@ -15,7 +15,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -40,6 +42,12 @@ class MainActivity : ComponentActivity() {
         // The phone must not fall asleep mid-talk.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent { PPTierTheme { App(vm) } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from Android's "install unknown apps" setting or the install dialog: the updater carries on.
+        vm.updater.onResume(this)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -74,7 +82,12 @@ fun App(vm: RemoteViewModel) {
     // Back from the keyboard or Wi-Fi screens returns to the laptop list instead of closing the app.
     BackHandler(enabled = ui.screen == Screen.Keyboard || ui.screen == Screen.Connect) { vm.openHome() }
     val motion = MaterialTheme.motionScheme
-    Scaffold(modifier = Modifier.fillMaxSize(), snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    // Content stays clear of the status bar, navigation bar and camera cutout in every orientation.
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbar) },
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { padding ->
         AnimatedContent(
             targetState = ui.screen,
             transitionSpec = {

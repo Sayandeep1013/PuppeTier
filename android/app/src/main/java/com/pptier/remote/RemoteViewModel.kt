@@ -13,6 +13,8 @@ import com.pptier.remote.net.LaptopClient
 import com.pptier.remote.net.LaptopFinder
 import com.pptier.remote.net.NearbyLaptop
 import com.pptier.remote.net.RemoteView
+import com.pptier.remote.update.AppUpdater
+import com.pptier.remote.update.Updates
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -78,6 +80,9 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Finds laptops running PuppeTier for Windows. */
     val finder = LaptopFinder(app, viewModelScope)
 
+    /** Keeps the app up to date: GitHub releases or Google Play, depending on the build. */
+    val updater: AppUpdater = Updates.create(app, viewModelScope)
+
     // Wi-Fi by address (the Node helper)
     private var client: LaptopClient? = null
     private var stream: EventSource? = null
@@ -91,6 +96,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
     private var autoConnect = true
 
     init {
+        updater.checkQuietly()
         when (prefs.mode) {
             "keyboard" -> openKeyboard()
             "wifi" -> {
@@ -431,7 +437,10 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(volumeKeys = on) }
     }
 
-    val onRemote get() = _ui.value.screen == Screen.Remote || (_ui.value.screen == Screen.Keyboard && bt.isConnected)
+    /** A slideshow is on the big screen right now: no interruptions (updates wait, risky actions ask first). */
+    val isLive get() = _ui.value.screen == Screen.Remote && _ui.value.view?.ready == true
+
+    val onRemote get() =_ui.value.screen == Screen.Remote || (_ui.value.screen == Screen.Keyboard && bt.isConnected)
     val volumeKeysActive get() = onRemote && _ui.value.volumeKeys
 
     override fun onCleared() {

@@ -84,7 +84,7 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
         val events = service.getCharacteristic(EVENTS)
         command = service.getCharacteristic(COMMAND)
         if (events == null || command == null) { close(); return false }
-        Log.d(TAG, "subscribe: ${g.setCharacteristicNotification(events, true)}")
+        if (!g.setCharacteristicNotification(events, true)) { close(); return false }
         val cccd = events.getDescriptor(CCCD) ?: run { close(); return false }
         if (op { writeDescriptor(g, cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }.first != BluetoothGatt.GATT_SUCCESS) { close(); return false }
         return write(hello)
@@ -208,7 +208,6 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
 
     /** Android runs one GATT operation at a time: start one, wait for its callback. */
     private suspend fun op(start: () -> Boolean): Pair<Int, ByteArray?> = ops.withLock {
-        Log.d(TAG, "op start")
         if (closed && gatt == null) return@withLock -3 to null
         val done = CompletableDeferred<Pair<Int, ByteArray?>>()
         pending = done
