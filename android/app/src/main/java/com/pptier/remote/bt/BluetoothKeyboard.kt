@@ -15,6 +15,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,12 +26,12 @@ import java.util.concurrent.Executors
 /**
  * Makes the phone a Bluetooth keyboard, the way wireless presentation clickers work.
  * The laptop needs nothing installed: PowerPoint, Google Slides, Keynote, Canva and PDF viewers all
- * react to the arrow keys this sends.
+ * react to the arrow keys this sends. See docs/specs/bluetooth-pairing.md for the pairing flow.
  */
 @SuppressLint("MissingPermission") // every entry point checks hasPermission() first
 class BluetoothKeyboard(private val context: Context) {
 
-    data class Host(val name: String, val address: String, val isComputer: Boolean)
+    data class Host(val name: String, val address: String, val isComputer: Boolean, val bonded: Boolean)
 
     sealed interface Status {
         data object Unsupported : Status
@@ -37,37 +39,57 @@ class BluetoothKeyboard(private val context: Context) {
         data object BluetoothOff : Status
         data object Starting : Status
         data object Ready : Status
+        data class Pairing(val host: Host) : Status
         data class Connecting(val host: Host) : Status
         data class Connected(val host: Host) : Status
         data class Failed(val message: String) : Status
     }
 
+    val friendly: FriendlyName = FriendlyName.get(context)
+
     private val adapter: BluetoothAdapter? = context.getSystemService(BluetoothManager::class.java)?.adapter
     private val prefs = context.getSharedPreferences("pptier_bt", Context.MODE_PRIVATE)
     private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
 
     private val _status = MutableStateFlow<Status>(Status.Starting)
     val status: StateFlow<Status> = _status.asStateFlow()
 
+    /** Laptops this phone already knows: paired computers, plus anything that has connected to PPTier before. */
     private val _hosts = MutableStateFlow<List<Host>>(emptyList())
     val hosts: StateFlow<List<Host>> = _hosts.asStateFlow()
+
+    /** Computers found nearby while the "connect a laptop" screen is open. */
+    private val _nearby = MutableStateFlow<List<Host>>(emptyList())
+    val nearby: StateFlow<List<Host>> = _nearby.asStateFlow()
+
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
+    /** The name the laptop will show for this phone right now. */
+    private val _visibleName = MutableStateFlow("this phone")
+    val visibleName: StateFlow<String> = _visibleName.asStateFlow()
 
     private var hid: BluetoothHidDevice? = null
     private var proxyRequested = false
     private var registered = false
     private var connected: BluetoothDevice? = null
     private var receiverOn = false
-
-    val phoneName: String get() = if (hasPermission()) adapter?.name ?: "this phone" else "this phone"
+    private var wantScan = false
+    private var pairingActive = false
+    private val found = LinkedHashMap<String, BluetoothDevice>()
 
     val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && adapter != null
+    val isConnected: Boolean get() = connected != null
 
-    fun permissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
-        } else {
-            emptyArray()
-        }
+    fun permissions(): Array<String> = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> arrayOf(
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.BLUETOOTH_SCAN,
+            Manifest.permission.BLUETOOTH_ADVERTISE,
+        )
+        else -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION) // scanning needs it on Android 9–11
+    }
 
     fun hasPermission(): Boolean =
         permissions().all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
@@ -79,9 +101,13 @@ class BluetoothKeyboard(private val context: Context) {
         listenToSystem()
         val a = adapter ?: return
         if (!a.isEnabled) { _status.value = Status.BluetoothOff; return }
+        if (!pairingActive) restoreName()
+        _visibleName.value = a.name ?: "this phone"
         refreshHosts()
         if (registered) {
-            connected?.let { _status.value = Status.Connected(it.toHost()) } ?: run { _status.value = Status.Ready }
+            val c = connected
+            if (c != null) _status.value = Status.Connected(c.toHost())
+            else if (_status.value !is Status.Pairing && _status.value !is Status.Connecting) _status.value = Status.Ready
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !proxyRequested) {
@@ -92,6 +118,8 @@ class BluetoothKeyboard(private val context: Context) {
     }
 
     fun stop() {
+        stopScan()
+        endPairing()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         runCatching { if (registered && hasPermission()) hid?.unregisterApp() }
         runCatching { hid?.let { adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, it) } }
@@ -102,9 +130,83 @@ class BluetoothKeyboard(private val context: Context) {
 
     fun refreshHosts() {
         if (!hasPermission()) return
+        val known = prefs.getStringSet("known_hosts", emptySet()).orEmpty()
         val bonded = runCatching { adapter?.bondedDevices.orEmpty() }.getOrDefault(emptySet())
-        _hosts.value = bonded.map { it.toHost() }.sortedWith(compareByDescending<Host> { it.isComputer }.thenBy { it.name.lowercase() })
+        _hosts.value = bonded.map { it.toHost() }
+            .filter { it.isComputer || it.address in known }
+            .sortedBy { it.name.lowercase() }
+        if (found.isNotEmpty()) publishNearby()
     }
+
+    // ---------------------------------------------------------------- pairing session
+
+    /** Pairing screen opened: show up on the laptop as "PPTier · Red Tomato" for a few minutes. */
+    fun beginPairing() {
+        if (!hasPermission()) return
+        val a = adapter ?: return
+        main.removeCallbacks(pairingTimeout)
+        main.postDelayed(pairingTimeout, 3 * 60_000L)
+        if (pairingActive && a.name == friendly.bluetoothName) return
+        pairingActive = true
+        if (!prefs.contains("original_name") && a.name != friendly.bluetoothName) prefs.edit().putString("original_name", a.name).apply()
+        val renamed = runCatching { a.setName(friendly.bluetoothName) }.getOrDefault(false)
+        _visibleName.value = if (renamed) friendly.bluetoothName else (a.name ?: "this phone")
+    }
+
+    /** Pairing finished or abandoned: give the phone its own name back. */
+    fun endPairing() {
+        main.removeCallbacks(pairingTimeout)
+        pairingActive = false
+        restoreName()
+    }
+
+    private val pairingTimeout = Runnable { endPairing() }
+
+    private fun restoreName() {
+        val original = prefs.getString("original_name", null) ?: return
+        if (!hasPermission()) return
+        val a = adapter ?: return
+        if (a.isEnabled && runCatching { a.setName(original) }.getOrDefault(false)) {
+            prefs.edit().remove("original_name").apply()
+            _visibleName.value = original
+        }
+    }
+
+    // ---------------------------------------------------------------- finding laptops nearby
+
+    fun startScan() {
+        if (!hasPermission()) return
+        wantScan = true
+        val a = adapter ?: return
+        if (!a.isEnabled) return
+        if (!a.isDiscovering) runCatching { a.startDiscovery() }
+        _scanning.value = true
+    }
+
+    fun stopScan() {
+        wantScan = false
+        _scanning.value = false
+        if (hasPermission()) runCatching { adapter?.cancelDiscovery() }
+    }
+
+    private fun publishNearby() {
+        val bondedAddresses = runCatching { adapter?.bondedDevices.orEmpty().map { it.address }.toSet() }.getOrDefault(emptySet())
+        _nearby.value = found.values.map { it.toHost().copy(bonded = it.address in bondedAddresses) }
+    }
+
+    /** Tap on a nearby laptop: connect if already paired, otherwise start pairing from the phone. */
+    fun pair(host: Host) {
+        if (!hasPermission()) return
+        val device = found[host.address] ?: adapter?.getRemoteDevice(host.address) ?: return
+        runCatching { adapter?.cancelDiscovery() } // discovery slows pairing down
+        if (device.bondState == BluetoothDevice.BOND_BONDED) { connect(device.toHost()); return }
+        _status.value = Status.Pairing(host)
+        if (!device.createBond()) {
+            _status.value = Status.Failed("Couldn't start pairing with ${host.name}. Keep its Bluetooth settings open and try again.")
+        }
+    }
+
+    // ---------------------------------------------------------------- connecting
 
     fun connect(host: Host) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !hasPermission()) return
@@ -120,7 +222,10 @@ class BluetoothKeyboard(private val context: Context) {
         connected?.let { hid?.disconnect(it) }
     }
 
-    val isConnected: Boolean get() = connected != null
+    fun dismissError() {
+        if (_status.value is Status.Failed) _status.value = if (registered) Status.Ready else Status.Starting
+        start()
+    }
 
     // ---------------------------------------------------------------- keys
 
@@ -204,16 +309,19 @@ class BluetoothKeyboard(private val context: Context) {
             when (state) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     connected = device
-                    prefs.edit().putString("last", device.address).apply()
+                    val known = prefs.getStringSet("known_hosts", emptySet()).orEmpty() + device.address
+                    prefs.edit().putString("last", device.address).putStringSet("known_hosts", known).apply()
+                    main.post { stopScan(); endPairing() }
                     _status.value = Status.Connected(device.toHost())
                 }
                 BluetoothProfile.STATE_CONNECTING -> if (connected == null) _status.value = Status.Connecting(device.toHost())
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (connected == null || connected?.address == device.address) {
                         connected = null
-                        if (registered) _status.value = Status.Ready
+                        val s = _status.value
+                        if (registered && s !is Status.Pairing) _status.value = Status.Ready
                     }
-                    refreshHosts()
+                    main.post { refreshHosts() }
                 }
             }
         }
@@ -232,27 +340,44 @@ class BluetoothKeyboard(private val context: Context) {
         return runCatching { adapter?.bondedDevices?.firstOrNull { it.address == address } }.getOrNull()
     }
 
+    private fun Intent.device(): BluetoothDevice? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        else { @Suppress("DEPRECATION") getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) }
+
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
             when (intent.action) {
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     val s = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
-                    if (s == BluetoothAdapter.STATE_ON) start()
+                    if (s == BluetoothAdapter.STATE_ON) { start(); if (wantScan) startScan() }
                     if (s == BluetoothAdapter.STATE_OFF) {
                         registered = false; connected = null; hid = null; proxyRequested = false
+                        _scanning.value = false
                         _status.value = Status.BluetoothOff
                     }
                 }
+                BluetoothDevice.ACTION_FOUND, BluetoothDevice.ACTION_NAME_CHANGED -> {
+                    val device = intent.device() ?: return
+                    val major = runCatching { device.bluetoothClass?.majorDeviceClass }.getOrNull()
+                    if (major == BluetoothClass.Device.Major.COMPUTER) {
+                        found[device.address] = device
+                        publishNearby()
+                    }
+                }
+                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                    // Discovery runs ~12 s at a time; keep looking while the screen is open.
+                    if (wantScan && _status.value !is Status.Pairing) main.postDelayed({ if (wantScan) startScan() }, 1500)
+                }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
                     refreshHosts()
-                    // Just paired with a laptop: connect straight away so the user doesn't have to.
-                    val bonded = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE) == BluetoothDevice.BOND_BONDED
-                    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    } else {
-                        @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    val device = intent.device() ?: return
+                    when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)) {
+                        // Just paired with a laptop: connect straight away so the user doesn't have to.
+                        BluetoothDevice.BOND_BONDED -> if (registered && connected == null) connect(device.toHost())
+                        BluetoothDevice.BOND_NONE -> if ((_status.value as? Status.Pairing)?.host?.address == device.address) {
+                            _status.value = Status.Failed("Pairing with ${device.toHost().name} didn't finish. Try again and click Yes on the laptop.")
+                        }
                     }
-                    if (bonded && device != null && registered && connected == null) connect(device.toHost())
                 }
             }
         }
@@ -262,7 +387,10 @@ class BluetoothKeyboard(private val context: Context) {
         if (receiverOn) return
         val filter = IntentFilter().apply {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothDevice.ACTION_NAME_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) context.registerReceiver(systemReceiver, filter, Context.RECEIVER_EXPORTED)
         else context.registerReceiver(systemReceiver, filter)
@@ -270,9 +398,9 @@ class BluetoothKeyboard(private val context: Context) {
     }
 
     private fun BluetoothDevice.toHost(): Host {
-        val n = runCatching { name }.getOrNull()?.takeIf { it.isNotBlank() } ?: address
+        val n = runCatching { name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Unnamed computer"
         val major = runCatching { bluetoothClass?.majorDeviceClass }.getOrNull()
-        return Host(n, address, major == BluetoothClass.Device.Major.COMPUTER)
+        return Host(n, address, major == BluetoothClass.Device.Major.COMPUTER, runCatching { bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false))
     }
 
     private object Keys {

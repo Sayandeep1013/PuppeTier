@@ -56,6 +56,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
@@ -103,8 +105,8 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
     val hosts by vm.bt.hosts.collectAsStateWithLifecycle()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.bt.start() }
     val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.bt.start() }
-    val laptops = hosts.filter { it.isComputer }.ifEmpty { hosts }
-    var showGuide by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    val friendly = vm.bt.friendly
 
     Column(
         Modifier
@@ -115,13 +117,16 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(8.dp))
-        IdleMorphingBlob(size = 140.dp, color = colors.primaryContainer) {
-            Icon(painterResource(R.drawable.ic_bluetooth), null, tint = colors.onPrimaryContainer, modifier = Modifier.size(54.dp))
+        Spacer(Modifier.height(4.dp))
+        IdleMorphingBlob(size = 128.dp, color = friendly.color) {
+            Icon(painterResource(R.drawable.ic_bluetooth), null, tint = Color.White, modifier = Modifier.size(50.dp))
         }
-        Text("Control your slides", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("THIS PHONE IS", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.6.sp), color = colors.onSurfaceVariant)
+            Text(friendly.text, style = MaterialTheme.typography.displaySmall, color = friendly.color, textAlign = TextAlign.Center)
+        }
         Text(
-            "Your phone works like a wireless clicker. No Wi-Fi and nothing to install on the laptop.",
+            "A wireless clicker for any laptop. No Wi-Fi, nothing to install.",
             style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
         )
 
@@ -132,8 +137,8 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
                 action = "Use PPTier for Windows", onAction = vm::openWifi,
             )
             Status.NeedsPermission -> InfoCard(
-                "Allow Bluetooth",
-                "PPTier needs Bluetooth permission to act as a clicker for your laptop.",
+                "Allow nearby devices",
+                "PPTier uses Bluetooth to find your laptop and work as its clicker.",
                 action = "Allow", onAction = { permission.launch(vm.bt.permissions()) },
             )
             Status.BluetoothOff -> InfoCard(
@@ -145,20 +150,19 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
                 LoadingIndicator(Modifier.size(40.dp))
                 Text("Getting Bluetooth ready…", style = MaterialTheme.typography.titleMedium)
             }
-            is Status.Failed -> InfoCard("Something's in the way", status.message, action = "Try again", onAction = vm.bt::start)
-            is Status.Ready, is Status.Connecting, is Status.Connected -> {
-                val connecting = (status as? Status.Connecting)?.host?.address
-                if (laptops.isNotEmpty()) {
+            is Status.Failed -> InfoCard("That didn't work", status.message, action = "Try again", onAction = vm.bt::dismissError)
+            is Status.Ready, is Status.Pairing, is Status.Connecting, is Status.Connected -> {
+                val connecting = status as? Status.Connecting
+                val showNew = hosts.isEmpty() || adding || status is Status.Pairing
+                if (!showNew) {
+                    if (connecting != null) BusyCard("Connecting to ${connecting.host.name}…", "Make sure its Bluetooth is on.")
                     Text("Your laptops", style = MaterialTheme.typography.labelLarge, color = colors.primary, modifier = Modifier.fillMaxWidth())
-                    laptops.forEach { host ->
-                        HostCard(host, connecting = host.address == connecting) { vm.bt.connect(host) }
+                    hosts.forEach { host ->
+                        HostCard(host, busy = host.address == connecting?.host?.address, subtitle = "Tap to connect") { vm.bt.connect(host) }
                     }
-                    OutlinedButton(onClick = { showGuide = !showGuide }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (showGuide) "Hide steps" else "Add another laptop")
-                    }
-                }
-                AnimatedVisibility(laptops.isEmpty() || showGuide, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                    PairGuide(vm.bt)
+                    OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Connect a new laptop") }
+                } else {
+                    ConnectNew(vm.bt, status, onCancel = if (hosts.isNotEmpty()) ({ adding = false }) else null)
                 }
             }
         }
@@ -182,6 +186,83 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
     }
 }
 
+/** First-time connection: the phone finds the laptop (main path) or the laptop finds the phone (fallback). */
+@Composable
+private fun ConnectNew(bt: BluetoothKeyboard, status: Status, onCancel: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    val nearby by bt.nearby.collectAsStateWithLifecycle()
+    val scanning by bt.scanning.collectAsStateWithLifecycle()
+    val visibleName by bt.visibleName.collectAsStateWithLifecycle()
+    var fromLaptop by remember { mutableStateOf(false) }
+    val pairing = status as? Status.Pairing
+    val connecting = status as? Status.Connecting
+
+    // While this screen is open: look for laptops, and show up on them as "PPTier · Red Tomato".
+    DisposableEffect(Unit) {
+        bt.beginPairing()
+        bt.startScan()
+        onDispose { bt.stopScan(); bt.endPairing() }
+    }
+
+    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Connect a laptop", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                if (onCancel != null) TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+            AnimatedContent(targetState = fromLaptop, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "flow") { manual ->
+                if (!manual) {
+                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Step(1, "On the laptop, open Bluetooth settings", "Windows: Settings → Bluetooth & devices\nMac: System Settings → Bluetooth")
+                        Step(2, "Tap your laptop here", "Only laptops and computers show up.")
+                        when {
+                            pairing != null -> BusyCard(
+                                "Check ${pairing.host.name}",
+                                "Click Yes / Pair on the laptop and check the code matches. Accept it here too.",
+                            )
+                            connecting != null -> BusyCard("Connecting to ${connecting.host.name}…", "Almost there.")
+                            else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                nearby.forEach { host ->
+                                    HostCard(host, busy = false, subtitle = if (host.bonded) "Paired before · tap to connect" else "Tap to pair") { bt.pair(host) }
+                                }
+                                if (scanning) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        LoadingIndicator(Modifier.size(32.dp))
+                                        Text(
+                                            if (nearby.isEmpty()) "Looking for laptops nearby…" else "Still looking…",
+                                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        TextButton(onClick = { fromLaptop = true }) { Text("Can't see your laptop? Pair from the laptop instead") }
+                    }
+                } else {
+                    FromLaptop(bt, visibleName) { fromLaptop = false }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FromLaptop(bt: BluetoothKeyboard, visibleName: String, onBack: () -> Unit) {
+    val visible = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { bt.refreshHosts() }
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Step(1, "On the laptop, add a device", "Windows: Settings → Bluetooth & devices → Add device → Bluetooth\nMac: System Settings → Bluetooth")
+        Step(2, "Make this phone visible") {
+            FilledTonalButton(onClick = {
+                bt.beginPairing()
+                visible.launch(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180))
+            }) { Text("Make visible") }
+        }
+        Step(3, "Click “$visibleName” on the laptop", "Accept the code on both screens. It's the same number.")
+        Step(4, "Done", "PPTier connects by itself, and reconnects automatically next time.")
+        TextButton(onClick = onBack) { Text("Back to finding the laptop from this phone") }
+    }
+}
+
 @Composable
 private fun InfoCard(title: String, body: String, action: String, onAction: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -199,7 +280,25 @@ private fun InfoCard(title: String, body: String, action: String, onAction: () -
 }
 
 @Composable
-private fun HostCard(host: BluetoothKeyboard.Host, connecting: Boolean, onClick: () -> Unit) {
+private fun BusyCard(title: String, body: String) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            LoadingIndicator(Modifier.size(44.dp), color = colors.onTertiaryContainer)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(body, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HostCard(host: BluetoothKeyboard.Host, busy: Boolean, subtitle: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     ElevatedCard(onClick = onClick, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -208,35 +307,15 @@ private fun HostCard(host: BluetoothKeyboard.Host, connecting: Boolean, onClick:
             }
             Column(Modifier.weight(1f)) {
                 Text(host.name, style = MaterialTheme.typography.titleLarge)
-                Text(if (connecting) "Connecting…" else "Tap to connect", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(if (busy) "Connecting…" else subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
-            if (connecting) LoadingIndicator(Modifier.size(36.dp))
+            if (busy) LoadingIndicator(Modifier.size(36.dp))
         }
     }
 }
 
 @Composable
-private fun PairGuide(bt: BluetoothKeyboard) {
-    val colors = MaterialTheme.colorScheme
-    val visible = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { bt.refreshHosts() }
-    val name = bt.phoneName
-    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text("Connect a laptop (one time)", style = MaterialTheme.typography.titleLarge)
-            Step(1, "On the laptop, open Bluetooth settings", "Windows: Settings → Bluetooth & devices → Add device → Bluetooth\nMac: System Settings → Bluetooth")
-            Step(2, "Make this phone visible", "It shows up on the laptop as “$name”.") {
-                FilledTonalButton(onClick = {
-                    visible.launch(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180))
-                }) { Text("Make visible") }
-            }
-            Step(3, "Click “$name” on the laptop", "Accept the code on both screens. It's the same number.")
-            Step(4, "Done", "PPTier connects by itself, and next time it reconnects automatically.")
-        }
-    }
-}
-
-@Composable
-private fun Step(n: Int, title: String, body: String, extra: @Composable () -> Unit = {}) {
+private fun Step(n: Int, title: String, body: String = "", extra: @Composable () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         MorphingBadge(signal = n, size = 40.dp, color = colors.primary) {
@@ -244,7 +323,7 @@ private fun Step(n: Int, title: String, body: String, extra: @Composable () -> U
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            if (body.isNotEmpty()) Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             extra()
         }
     }
