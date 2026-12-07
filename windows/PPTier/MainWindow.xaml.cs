@@ -27,6 +27,8 @@ public partial class MainWindow : FluentWindow
         {
             Wpf.Ui.Appearance.ApplicationThemeManager.ApplySystemTheme();
             Wpf.Ui.Appearance.SystemThemeWatcher.Watch(this);
+            // Buttons and switches in the laptop's own colour, so the window matches its name.
+            Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(color, Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme());
         };
 
         color = (Color)ColorConverter.ConvertFromString(app.Settings.Color);
