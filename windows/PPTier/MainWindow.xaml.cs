@@ -175,6 +175,32 @@ public partial class MainWindow : FluentWindow
 
     private void Quit_Click(object sender, RoutedEventArgs e) => app.Quit();
 
+    /** Renders the window to %TEMP%\PuppeTier\window.png without needing it on screen. */
+    public void SaveSnapshot()
+    {
+        try
+        {
+            if (Content is not FrameworkElement root || root.ActualWidth < 1) return;
+            int w = (int)Math.Ceiling(root.ActualWidth), h = (int)Math.Ceiling(root.ActualHeight);
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                var dark = Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme() == Wpf.Ui.Appearance.ApplicationTheme.Dark;
+                dc.DrawRectangle(new SolidColorBrush(dark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3)), null, new Rect(0, 0, w, h));
+                dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, w, h));
+            }
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(visual);
+            var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+            var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PuppeTier");
+            System.IO.Directory.CreateDirectory(folder);
+            using var file = System.IO.File.Create(System.IO.Path.Combine(folder, "window.png"));
+            png.Save(file);
+        }
+        catch (Exception e) { Log.Write($"snapshot failed: {e.Message}"); }
+    }
+
     // ---------------------------------------------------------------- the hero shape
 
     private static bool Motion => SystemParameters.ClientAreaAnimation;

@@ -1,65 +1,55 @@
-# PPTier: your Android phone as a presentation remote
+# PuppeTier: your Android phone as a presentation remote
 
 ```
- Android phone ── Wi-Fi ──▶ Laptop (PPTier helper) ──▶ PowerPoint  or  interactive slides
-   (the app)                                                │
-                                                            └── HDMI cable / casting ──▶ TV or projector
+ Android phone ── Bluetooth ──▶ Laptop (PuppeTier for Windows) ──▶ PowerPoint, LibreOffice Impress,
+   (PuppeTier app)                                                  Google Slides, Canva, PDFs…
+                                                                        │
+                                                                        └── HDMI / casting ──▶ TV or projector
 ```
 
-- **The laptop** runs the presentation and shows it on the TV, exactly like a normal talk.
-- **The PPTier helper** is a small program on the laptop. It waits for your phone.
-- **The app** on your phone sends "next", "back", "go to slide 7"… over Wi-Fi to the helper. The helper moves the slides in about a tenth of a second.
-- The TV is only a screen. The phone never talks to the TV.
+You present from the laptop as usual. Your phone becomes the remote. No Wi-Fi needed, and no Bluetooth pairing.
 
-## Two kinds of slides (switch any time in the app)
+## Two apps, one name
 
-| | **PowerPoint** | **Interactive** |
+| | **PuppeTier for Android** | **PuppeTier for Windows** |
 |---|---|---|
-| What it is | Your normal `.pptx` files | Slides from `laptop/slides.json` (the reel style) |
-| On your phone | Slide number, slide pictures, notes, animation steps, timer | Same, plus the poll answers and a live countdown |
-| On the TV | Your PowerPoint, unchanged | A/B/C/D voting, 10-second countdown, answer reveal, lines appearing one by one |
-| Needs | Windows laptop with PowerPoint | Any laptop with a browser |
+| File | `PuppeTier-Android.apk` | `PuppeTier.exe` (one file, nothing to install) |
+| Built by | GitHub Actions: *Build Android app* | GitHub Actions: *Build Windows app* |
+| Gets a name like | **Jade Peach** | **Orange Guava** |
 
-## Using it
+## How it works
 
-**Once, on the laptop:** install [Node.js](https://nodejs.org) (the LTS version).
+1. **Laptop:** double-click `PuppeTier.exe`. It shows its name, e.g. **Orange Guava**, and sits in the tray.
+2. **Phone:** open PuppeTier. "Orange Guava" appears by itself. Tap it.
+3. **First time only:** the laptop asks *"Jade Peach wants to control your slides"*. Click **Allow**.
+4. From then on the phone reconnects by itself whenever both apps are open.
 
-**Every talk:**
-1. On the laptop, open a terminal in the `laptop` folder and run `node server.js`. Keep that window open: it shows the **PIN**.
-   The first time, Windows asks whether Node may use the network. Allow **Private networks**.
-2. Connect the laptop to the TV or projector (HDMI or casting).
-3. Open the slides:
-   - **PowerPoint:** open your `.pptx`. You can start the slideshow from the phone.
-   - **Interactive:** open `http://localhost:3000` in the browser and press **F** for fullscreen.
-4. Open **PPTier** on your phone (same Wi-Fi). Your laptop appears by itself. Tap it, type the PIN once, and you're in.
+## What the phone controls
 
-**The phone app:**
-- Big **NEXT** and **BACK** buttons that react the moment you touch them
-- **Volume down = next, volume up = back**, so you can present without looking at the phone (turn this off in the ⋮ menu)
-- **Blank** button: blacks out the TV
-- A strip of slides: tap one to preview it, tap it again to show it to everyone
-- Talk timer, your speaker notes, and "next press shows…"
-- The screen stays on, and a Bluetooth clicker paired to the phone also works
+| On the laptop | What you get on the phone |
+|---|---|
+| **PowerPoint** or **LibreOffice Impress** with a deck open | Start, Next/Back, slide pictures, speaker notes, "next slide" preview, jump to any slide, blank screen, end. PowerPoint also shows animation steps. |
+| **Anything else** (Google Slides, Canva, PDFs, Keynote on the web…) | Next/Back are sent as arrow keys to the app in front on the laptop. |
 
-**If the phone doesn't find the laptop:** venue Wi-Fi often blocks devices from seeing each other. Turn on your **phone's hotspot**, connect the laptop to it, and run the helper again. You can also type the address the helper shows into the app.
+When a deck is open *and* you're in a browser, the phone shows **Buttons control: Impress | Keys** so you can pick.
 
-## Writing interactive slides
+**Phone app features:**
+- Big **NEXT** and **BACK** buttons that react the moment you touch them.
+- **Volume down = next, volume up = back** (switch off in the ⋮ menu).
+- **Blank** button that blacks out the TV.
+- A slide strip: tap a slide to preview it, tap again to show it to everyone.
+- Talk timer.
 
-Edit `laptop/slides.json`. The TV updates as soon as you save.
+**Laptop without PuppeTier?** On the phone's home screen tap *Laptop without PuppeTier?* to use the phone as a Bluetooth keyboard instead. It needs a one-time Bluetooth pairing.
 
-| type | fields | NEXT presses |
-|---|---|---|
-| `title` | `kicker`, `title`, `subtitle` | 0 |
-| `statement` | `kicker`, `text`, `sub` | 0 |
-| `stats` | `kicker`, `title`, `items: [{big, small}]` | one per item |
-| `list` | `kicker`, `title`, `items: ["…"]` | one per item |
-| `poll` | `kicker`, `question`, `prompt`, `options` (2–4), `answer` (0 = A), `seconds`, `reveal: {caption, image}` | 3: answers → countdown → reveal |
-| `image` | `image`, `caption` | 0 |
+## Testing with friends
 
-Every slide can have `notes`, which appear only on your phone. Put pictures in `laptop/public/media/` and refer to them as `/media/photo.jpg`.
+See [docs/TESTING.md](docs/TESTING.md) for the full step-by-step test, and [docs/LATER.md](docs/LATER.md) for what's still to do.
 
 ## Project layout
 
-- `laptop/`: the helper (`server.js`), the PowerPoint bridge (`ppt.js` + `ppt-helper.ps1`) and the interactive slides (`public/`). No `npm install` needed.
-- `android/`: the phone app (Kotlin, Jetpack Compose, Material 3 Expressive).
-- `.github/workflows/android.yml`: GitHub builds the APK on every push, so nothing heavy runs on your laptop.
+- `windows/PPTier/`: PuppeTier for Windows (WPF, .NET 10). Bluetooth LE server, PowerPoint and Impress control, keys mode.
+- `android/`: PuppeTier for Android (Kotlin, Jetpack Compose, Material 3 Expressive).
+- `laptop/`: the older Wi-Fi helper (`node server.js`) with interactive web slides (polls, countdowns). On the phone it's under ⋮ → *Connect over Wi-Fi (advanced)*.
+- `docs/specs/`: design notes.
+- `.github/workflows/`: GitHub builds both apps on every push, so nothing heavy runs on your laptop.

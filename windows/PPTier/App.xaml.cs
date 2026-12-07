@@ -33,6 +33,9 @@ public partial class App : System.Windows.Application
             return;
         }
         new Thread(() => { while (showSignal.WaitOne()) Dispatcher.Invoke(ShowWindow); }) { IsBackground = true }.Start();
+        // For testing and support: another process can ask for a picture of the window (rendered off-screen).
+        var snapSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "PPTier.Windows.Snapshot");
+        new Thread(() => { while (snapSignal.WaitOne()) Dispatcher.Invoke(() => window?.SaveSnapshot()); }) { IsBackground = true }.Start();
 
         Settings = Settings.Load();
         Presenter = new Presenter();
