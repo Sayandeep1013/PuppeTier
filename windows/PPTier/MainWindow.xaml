@@ -27,12 +27,12 @@
             <Setter Property="Margin" Value="0,2,0,0" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
-        <Style x:Key="RowCard" TargetType="ui:Card">
+        <Style x:Key="RowCard" TargetType="ui:Card" BasedOn="{StaticResource {x:Type ui:Card}}">
             <Setter Property="Padding" Value="16,12" />
             <Setter Property="MinHeight" Value="64" />
             <Setter Property="Margin" Value="0,0,0,4" />
         </Style>
-        <Style x:Key="SettingCard" TargetType="ui:CardControl">
+        <Style x:Key="SettingCard" TargetType="ui:CardControl" BasedOn="{StaticResource {x:Type ui:CardControl}}">
             <Setter Property="Padding" Value="16,12" />
             <Setter Property="MinHeight" Value="64" />
             <Setter Property="Margin" Value="0,0,0,4" />
@@ -74,7 +74,7 @@
 
         <ScrollViewer x:Name="Scroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Focusable="False">
-            <StackPanel Margin="24,0,24,24" MaxWidth="560">
+            <StackPanel x:Name="Page" Margin="24,0,24,24" MaxWidth="560">
 
                 <!-- Who this laptop is: a calm, layered shape in the laptop's own colour. -->
                 <Grid x:Name="Hero" Width="160" Height="160" HorizontalAlignment="Center" Margin="0,8,0,0" RenderTransformOrigin="0.5,0.5"

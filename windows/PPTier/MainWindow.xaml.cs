@@ -505,29 +505,40 @@ public partial class MainWindow : FluentWindow
 
     // ---------------------------------------------------------------- snapshot (testing and support)
 
-    /** Renders the window to %TEMP%\PuppeTier\window.png without needing it on screen. */
+    /**
+     * Renders the window to %TEMP%\PuppeTier\window.png without needing it on screen,
+     * and the whole scrolling page, top to bottom at the window's width, to window-full.png.
+     */
     public void SaveSnapshot()
     {
         try
         {
             if (Content is not FrameworkElement root || root.ActualWidth < 1) return;
-            int w = (int)Math.Ceiling(root.ActualWidth), h = (int)Math.Ceiling(root.ActualHeight);
-            var visual = new DrawingVisual();
-            using (var dc = visual.RenderOpen())
-            {
-                dc.DrawRectangle(new SolidColorBrush(Accent.IsDark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3)), null, new Rect(0, 0, w, h));
-                dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, w, h));
-            }
-            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-            bmp.Render(visual);
-            var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
-            png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
             var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PuppeTier");
             System.IO.Directory.CreateDirectory(folder);
-            using var file = System.IO.File.Create(System.IO.Path.Combine(folder, "window.png"));
-            png.Save(file);
+            Render(root, root.ActualWidth, root.ActualHeight, new Point(0, 0), System.IO.Path.Combine(folder, "window.png"));
+            var m = Page.Margin;
+            Render(Page, root.ActualWidth, Page.ActualHeight + m.Top + m.Bottom + 48,
+                new Point((root.ActualWidth - Page.ActualWidth) / 2, m.Top + 48), System.IO.Path.Combine(folder, "window-full.png"));
         }
         catch (Exception e) { Log.Write($"snapshot failed: {e.Message}"); }
+    }
+
+    private static void Render(FrameworkElement element, double width, double height, Point at, string file)
+    {
+        int w = (int)Math.Ceiling(width), h = (int)Math.Ceiling(height);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new SolidColorBrush(Accent.IsDark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3)), null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(new VisualBrush(element), null, new Rect(at.X, at.Y, element.ActualWidth, element.ActualHeight));
+        }
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(visual);
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var stream = System.IO.File.Create(file);
+        png.Save(stream);
     }
 
     // ---------------------------------------------------------------- the hero shape
