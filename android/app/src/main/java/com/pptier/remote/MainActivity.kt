@@ -1,0 +1,96 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package com.pptier.remote
+
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pptier.remote.ui.ConnectScreen
+import com.pptier.remote.ui.RemoteScreen
+import com.pptier.remote.ui.theme.PPTierTheme
+
+class MainActivity : ComponentActivity() {
+    private val vm: RemoteViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // The phone must not fall asleep mid-talk.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContent { PPTierTheme { App(vm) } }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Volume down = next, volume up = back: present without looking at the phone.
+        if (vm.volumeKeysActive && (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                vm.send(if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) "next" else "back")
+            }
+            return true
+        }
+        // Bluetooth presentation clickers paired to the phone send these keys.
+        if (vm.onRemote && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_NEXT -> { vm.send("next"); return true }
+                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { vm.send("back"); return true }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+}
+
+@Composable
+fun App(vm: RemoteViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        vm.messages.collect { msg ->
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(msg)
+        }
+    }
+    val motion = MaterialTheme.motionScheme
+    Scaffold(modifier = Modifier.fillMaxSize(), snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+        AnimatedContent(
+            targetState = ui.screen,
+            transitionSpec = {
+                (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.92f)) togetherWith
+                    fadeOut(motion.fastEffectsSpec())
+            },
+            label = "screen",
+        ) { screen ->
+            when (screen) {
+                Screen.Connect -> ConnectScreen(
+                    ui = ui,
+                    onPick = vm::pick,
+                    onManual = vm::connectManual,
+                    onPin = vm::submitPin,
+                    onDismissPin = vm::dismissPin,
+                    contentPadding = padding,
+                )
+                Screen.Remote -> RemoteScreen(ui, vm, padding)
+            }
+        }
+    }
+}

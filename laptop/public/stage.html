@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PPTier · Slides</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/slides.css">
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    #canvas { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 50% 50%; }
+    #canvas > .slide.enter { animation: enter 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+    @keyframes enter { from { opacity: 0; transform: translateX(60px); } to { opacity: 1; transform: none; } }
+    #black { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+    body.blank #black { opacity: 1; }
+    body.idle { cursor: none; }
+
+    #connect { position: fixed; right: 24px; bottom: 24px; max-width: 460px; padding: 20px 22px; border-radius: 16px; background: rgba(10, 12, 60, 0.92); color: #fff; font: 15px/1.45 'Segoe UI', system-ui, sans-serif; box-shadow: 0 20px 60px rgba(0,0,0,.5); transition: opacity .3s, transform .3s; }
+    #connect.hide { opacity: 0; transform: translateY(20px); pointer-events: none; }
+    #connect h3 { margin: 0 0 8px; font: 900 18px 'Arial Black', system-ui; letter-spacing: .02em; color: #ffc928; text-transform: uppercase; }
+    #connect code { display: block; font: 700 20px/1.4 ui-monospace, Consolas, monospace; color: #fff; word-break: break-all; }
+    #connect .pin { font: 900 30px 'Arial Black', system-ui; letter-spacing: .2em; color: #ffc928; }
+    #connect .muted { opacity: .7; font-size: 13px; margin-top: 10px; }
+    #connect .ok { color: #5fe07a; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div id="canvas"></div>
+  <div id="black"></div>
+  <div id="connect" class="hide">
+    <h3>Phone remote</h3>
+    <div>On your Android phone (same Wi-Fi), open:</div>
+    <div id="urls"></div>
+    <div style="margin-top:10px">PIN <span class="pin" id="pin">····</span></div>
+    <div id="status" class="muted"></div>
+    <div class="muted">Keys: → / Space next · ← back · B blank · C this panel · F fullscreen</div>
+  </div>
+  <script src="/deck-logic.js"></script>
+  <script src="/stage.js"></script>
+</body>
+</html>

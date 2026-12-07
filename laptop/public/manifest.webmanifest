@@ -1,0 +1,10 @@
+{
+  "name": "Slide remote",
+  "short_name": "Remote",
+  "start_url": "/r",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#15175a",
+  "theme_color": "#15175a",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

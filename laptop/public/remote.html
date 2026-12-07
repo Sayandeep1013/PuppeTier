@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#16185e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Slide remote</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/slides.css">
+  <link rel="stylesheet" href="/remote.css">
+</head>
+<body>
+  <main id="app">
+    <header class="top">
+      <div class="count"><span id="count">– / –</span> <button id="timer" class="timer" title="Tap to restart the timer">0:00</button></div>
+      <div class="tools">
+        <span id="clock" class="clock"></span>
+        <button id="blankBtn" class="chip" title="Black out the screen">Blank</button>
+        <button id="resetBtn" class="chip">Reset slides</button>
+        <button id="fsBtn" class="chip icon" title="Full screen">⤢</button>
+        <span id="dot" class="dot" title="Connection"></span>
+      </div>
+    </header>
+
+    <section class="info">
+      <div class="label">On screen now</div>
+      <div id="onNow" class="onnow">…</div>
+      <div class="nextbox">
+        <div class="label y">Next press shows</div>
+        <div id="nextShows" class="nextshows">…</div>
+      </div>
+      <div class="presses">
+        <div class="label">Presses on this slide</div>
+        <div id="dots" class="pdots"></div>
+      </div>
+      <div class="statusrow">
+        <span id="conn" class="pill">Connecting…</span>
+        <span id="progress" class="muted"></span>
+      </div>
+      <div id="notes" class="notes" hidden></div>
+    </section>
+
+    <section class="buttons">
+      <button id="next" class="btn next">NEXT</button>
+      <button id="back" class="btn back">BACK</button>
+    </section>
+
+    <section class="stripwrap">
+      <div class="label">Jump to a slide: tap to preview, tap again to show everyone</div>
+      <div id="strip" class="strip"></div>
+    </section>
+
+    <section id="preview" class="preview" hidden>
+      <div class="label y" id="pvLabel">Preview</div>
+      <div id="pvFrame" class="pvframe"></div>
+      <div class="pvbtns">
+        <button id="pvGo" class="btn show">Show everyone this slide</button>
+        <button id="pvCancel" class="chip">Cancel</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="pinScreen" class="pinscreen" hidden>
+    <form id="pinForm">
+      <div class="label y">Connect to the slides</div>
+      <p>Enter the PIN shown in the laptop's terminal (or on the slides screen, press <b>C</b>).</p>
+      <input id="pinInput" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="PIN">
+      <button class="btn next" type="submit">Connect</button>
+      <p id="pinErr" class="err"></p>
+    </form>
+  </div>
+
+  <video id="keepAwake" src="/keepawake.mp4" muted playsinline loop hidden></video>
+  <script src="/deck-logic.js"></script>
+  <script src="/remote.js"></script>
+</body>
+</html>

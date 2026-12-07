@@ -1,0 +1,105 @@
+package com.pptier.remote.net
+
+import org.json.JSONObject
+
+data class Laptop(val name: String, val host: String, val port: Int)
+
+data class SlideInfo(val title: String, val kind: String)
+
+data class PollInfo(
+    val phase: Int,
+    val seconds: Int,
+    val endsAt: Long?,
+    val options: List<String>,
+    val answer: Int,
+)
+
+data class Sources(
+    val deckName: String,
+    val pptAvailable: Boolean,
+    val pptRunning: Boolean,
+    val pptName: String?,
+)
+
+/** Everything the laptop says is happening right now. Sent on every change. */
+data class RemoteView(
+    val source: String,
+    val ready: Boolean,
+    val hint: String,
+    val canStart: Boolean,
+    val slide: Int,
+    val total: Int,
+    val title: String,
+    val onScreen: String,
+    val step: Int,
+    val steps: Int,
+    val nextLabel: String,
+    val notes: String,
+    val blank: Boolean,
+    val startedAt: Long?,
+    val serverNow: Long,
+    val slides: List<SlideInfo>,
+    val slidesKey: String,
+    val thumbs: Boolean,
+    val poll: PollInfo?,
+    val sources: Sources,
+    val host: String,
+) {
+    val isPowerPoint get() = source == "ppt"
+
+    companion object {
+        private fun JSONObject.longOrNull(k: String): Long? = if (isNull(k) || !has(k)) null else getLong(k)
+
+        fun parse(text: String): RemoteView {
+            val o = JSONObject(text)
+            val slidesJson = o.optJSONArray("slides")
+            val slides = buildList {
+                if (slidesJson != null) for (i in 0 until slidesJson.length()) {
+                    val s = slidesJson.getJSONObject(i)
+                    add(SlideInfo(s.optString("title"), s.optString("kind")))
+                }
+            }
+            val poll = o.optJSONObject("poll")?.let { p ->
+                val opts = p.optJSONArray("options")
+                PollInfo(
+                    phase = p.optInt("phase"),
+                    seconds = p.optInt("seconds", 10),
+                    endsAt = p.longOrNull("endsAt"),
+                    options = buildList { if (opts != null) for (i in 0 until opts.length()) add(opts.getString(i)) },
+                    answer = p.optInt("answer"),
+                )
+            }
+            val src = o.optJSONObject("sources")
+            val ppt = src?.optJSONObject("ppt")
+            val deck = src?.optJSONObject("deck")
+            return RemoteView(
+                source = o.optString("source", "deck"),
+                ready = o.optBoolean("ready"),
+                hint = o.optString("hint"),
+                canStart = o.optBoolean("canStart"),
+                slide = o.optInt("slide"),
+                total = o.optInt("total"),
+                title = o.optString("title"),
+                onScreen = o.optString("onScreen"),
+                step = o.optInt("step"),
+                steps = o.optInt("steps"),
+                nextLabel = o.optString("nextLabel"),
+                notes = o.optString("notes"),
+                blank = o.optBoolean("blank"),
+                startedAt = o.longOrNull("startedAt"),
+                serverNow = o.optLong("now", System.currentTimeMillis()),
+                slides = slides,
+                slidesKey = o.optString("slidesKey"),
+                thumbs = o.optBoolean("thumbs"),
+                poll = poll,
+                sources = Sources(
+                    deckName = deck?.optString("name") ?: "Interactive slides",
+                    pptAvailable = ppt?.optBoolean("available") ?: false,
+                    pptRunning = ppt?.optBoolean("running") ?: false,
+                    pptName = ppt?.let { if (it.isNull("name")) null else it.optString("name") },
+                ),
+                host = o.optString("host"),
+            )
+        }
+    }
+}

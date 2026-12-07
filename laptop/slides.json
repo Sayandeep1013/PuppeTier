@@ -1,0 +1,71 @@
+{
+  "title": "Talks that talk back",
+  "theme": {
+    "bg": "#2b2dbf",
+    "bg-2": "#1f2196",
+    "accent": "#ffc928"
+  },
+  "slides": [
+    {
+      "type": "title",
+      "kicker": "Welcome",
+      "title": "Talks that talk back",
+      "subtitle": "No app to download. Just raise your hand.",
+      "notes": "Smile. Wait for the room to settle. Then press NEXT."
+    },
+    {
+      "type": "poll",
+      "kicker": "Warm up · guess the number",
+      "question": "How long did this deck take to build?",
+      "prompt": "Pick one in your head. Hands up when I call your letter.",
+      "options": ["10 minutes", { "text": "2 hours", "sub": "one coffee" }, "A weekend", "3 months"],
+      "answer": 1,
+      "seconds": 10,
+      "reveal": { "caption": "Two hours. One JSON file." },
+      "notes": "Press 1: options. Press 2: 10s countdown, call out A, B, C, D. Press 3: reveal."
+    },
+    {
+      "type": "stats",
+      "kicker": "So what is this?",
+      "title": "The whole setup",
+      "items": [
+        { "big": "1", "small": "laptop running the slides" },
+        { "big": "1", "small": "Android phone as the remote" },
+        { "big": "0", "small": "apps to install" }
+      ],
+      "notes": "Each press reveals one line."
+    },
+    {
+      "type": "statement",
+      "kicker": "The trick",
+      "text": "Every press is a reveal.",
+      "sub": "Build a slide up one line at a time, and the room leans in."
+    },
+    {
+      "type": "list",
+      "kicker": "How it works",
+      "title": "Three moving parts",
+      "items": [
+        "The laptop runs a tiny server",
+        "Your phone opens the remote on the same Wi-Fi",
+        "Every press shows up on the big screen at once"
+      ]
+    },
+    {
+      "type": "poll",
+      "kicker": "Quick check",
+      "question": "Which button do I press the most?",
+      "prompt": "Hands up for your letter.",
+      "options": ["Next", "Back", "Blank", "Panic"],
+      "answer": 0,
+      "seconds": 8,
+      "reveal": { "caption": "Next. Always next." }
+    },
+    {
+      "type": "title",
+      "kicker": "Thanks",
+      "title": "Questions?",
+      "subtitle": "Swap slides.json for your own talk and you're ready."
+    }
+  ]
+}
