@@ -1,5 +1,9 @@
 name: Build Android app
 
+# Every push builds the phone app the way a release would: the GitHub APK (with in-app updates)
+# and the Play Store bundle. They're signed with the upload key when the secret is set,
+# otherwise with the debug key so test builds still install.
+
 on:
   push:
     branches: [main]
@@ -7,7 +11,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -22,15 +26,37 @@ jobs:
         with:
           gradle-version: '9.9.3'
 
-      - name: Build APK
-        working-directory: android
-        run: gradle :app:assembleDebug --stacktrace
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.p12"
+            echo "PUPPETIER_KEYSTORE=$RUNNER_TEMP/upload.p12" >> "$GITHUB_ENV"
+            echo "Signing with the upload key."
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 isn't set, so this build is signed with the debug key."
+          fi
 
-      - name: Name the APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk PuppeTier-Android.apk
+      - name: Build APK and Play bundle
+        working-directory: android
+        env:
+          PUPPETIER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: gradle :app:assembleGithubRelease :app:bundlePlayRelease --stacktrace
+
+      - name: Name the files
+        run: |
+          cp android/app/build/outputs/apk/github/release/app-github-release.apk PuppeTier-Android.apk
+          cp android/app/build/outputs/bundle/playRelease/app-play-release.aab PuppeTier-Play.aab
 
       - uses: actions/upload-artifact@v4
         with:
           name: PuppeTier-Android
           path: PuppeTier-Android.apk
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PuppeTier-Play
+          path: PuppeTier-Play.aab
           retention-days: 30
