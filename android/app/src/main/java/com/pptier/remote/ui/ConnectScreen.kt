@@ -60,6 +60,7 @@ fun ConnectScreen(
     onManual: (String) -> Unit,
     onPin: (String) -> Unit,
     onDismissPin: () -> Unit,
+    onBluetooth: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     var address by rememberSaveable { mutableStateOf("") }
@@ -76,16 +77,25 @@ fun ConnectScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         item {
+            Row(Modifier.fillMaxWidth()) {
+                TextButton(onClick = onBluetooth) {
+                    Icon(painterResource(R.drawable.ic_back), null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Bluetooth mode")
+                }
+            }
+        }
+        item {
             IdleMorphingBlob(size = 150.dp, color = colors.primaryContainer) {
                 Icon(painterResource(R.drawable.ic_laptop), null, tint = colors.onPrimaryContainer, modifier = Modifier.size(56.dp))
             }
         }
         item {
-            Text("Find your laptop", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+            Text("PPTier for Windows", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
         }
         item {
             Text(
-                "Run the PPTier helper on your laptop and keep this phone on the same Wi-Fi. It shows up here by itself.",
+                "Open PPTier on your laptop for slide pictures, notes and interactive slides. Keep both on the same Wi-Fi, or connect the laptop to this phone's hotspot.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,

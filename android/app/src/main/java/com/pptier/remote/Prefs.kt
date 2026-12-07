@@ -23,6 +23,11 @@ class Prefs(context: Context) {
     fun savePin(host: String, pin: String) = sp.edit().putString("pin_$host", pin).apply()
     fun forgetPin(host: String) = sp.edit().remove("pin_$host").apply()
 
+    /** "bt" (Bluetooth keyboard, the default) or "wifi" (PPTier for Windows). */
+    var mode: String
+        get() = sp.getString("mode", "bt") ?: "bt"
+        set(v) = sp.edit().putString("mode", v).apply()
+
     var volumeKeys: Boolean
         get() = sp.getBoolean("volume_keys", true)
         set(v) = sp.edit().putBoolean("volume_keys", v).apply()

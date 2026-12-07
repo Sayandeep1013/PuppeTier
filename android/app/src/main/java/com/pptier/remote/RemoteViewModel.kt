@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pptier.remote.bt.BluetoothKeyboard
 import com.pptier.remote.net.Discovery
 import com.pptier.remote.net.Laptop
 import com.pptier.remote.net.LaptopClient
@@ -21,10 +22,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.sse.EventSource
 
-enum class Screen { Connect, Remote }
+enum class Screen { Bluetooth, Connect, Remote }
 
 data class UiState(
-    val screen: Screen = Screen.Connect,
+    val screen: Screen = Screen.Bluetooth,
     val laptops: List<Laptop> = emptyList(),
     val scanning: Boolean = false,
     val connecting: Laptop? = null,
@@ -56,10 +57,35 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     private var scanJob: Job? = null
     private var retryJob: Job? = null
 
+    /** Bluetooth keyboard mode: works with any laptop, nothing to install, no Wi-Fi needed. */
+    val bt = BluetoothKeyboard(app)
+
     init {
-        val last = prefs.lastLaptop
-        val pin = last?.let { prefs.pinFor(it.host) }
-        if (last != null && pin != null) connect(last, pin, auto = true) else startScan()
+        bt.start()
+        if (prefs.mode == "wifi") {
+            _ui.update { it.copy(screen = Screen.Connect) }
+            val last = prefs.lastLaptop
+            val pin = last?.let { prefs.pinFor(it.host) }
+            if (last != null && pin != null) connect(last, pin, auto = true) else startScan()
+        }
+    }
+
+    // ---------- switching between Bluetooth and the Windows app ----------
+    fun openWifi() {
+        prefs.mode = "wifi"
+        _ui.update { it.copy(screen = Screen.Connect) }
+        startScan()
+    }
+
+    fun openBluetooth() {
+        prefs.mode = "bt"
+        generation++
+        stream?.cancel()
+        stream = null
+        client = null
+        scanJob?.cancel()
+        _ui.update { it.copy(screen = Screen.Bluetooth, view = null, laptop = null, online = false, askPinFor = null) }
+        bt.start()
     }
 
     // ---------- finding a laptop ----------
@@ -170,6 +196,10 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- presenting ----------
     fun send(cmd: String, extra: Map<String, Any?> = emptyMap()) {
         if (cmd == "next" || cmd == "back") _presses.tryEmit(cmd)
+        if (_ui.value.screen == Screen.Bluetooth) {
+            if (!bt.command(cmd, extra["slide"] as? Int)) _messages.tryEmit("Connect to your laptop first")
+            return
+        }
         val c = client ?: return
         viewModelScope.launch {
             c.send(cmd, extra)?.let { _messages.tryEmit(it) }
@@ -185,11 +215,12 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(volumeKeys = on) }
     }
 
-    val onRemote get() = _ui.value.screen == Screen.Remote
+    val onRemote get() = _ui.value.screen == Screen.Remote || (_ui.value.screen == Screen.Bluetooth && bt.isConnected)
     val volumeKeysActive get() = onRemote && _ui.value.volumeKeys
 
     override fun onCleared() {
         generation++
         stream?.cancel()
+        bt.stop()
     }
 }

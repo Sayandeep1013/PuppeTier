@@ -211,13 +211,14 @@ private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel) {
                 )
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("Switch laptop") }, onClick = { menu = false; vm.switchLaptop() })
+                DropdownMenuItem(text = { Text("Use Bluetooth mode") }, onClick = { menu = false; vm.openBluetooth() })
             }
         }
     }
 }
 
 @Composable
-private fun StatusDot(ok: Boolean) {
+internal fun StatusDot(ok: Boolean) {
     val colors = MaterialTheme.colorScheme
     val color by animateColorAsState(if (ok) Color(0xFF2FB34A) else colors.error, label = "dot")
     val pulse = remember { Animatable(1f) }
@@ -235,7 +236,7 @@ private fun StatusDot(ok: Boolean) {
 }
 
 @Composable
-private fun TalkTimer(startedAt: Long?, offset: Long) {
+internal fun TalkTimer(startedAt: Long?, offset: Long) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(250) } }
     val total = if (startedAt == null) 0L else ((now + offset - startedAt) / 1000).coerceAtLeast(0)
@@ -486,7 +487,7 @@ private fun PressButtons(nextSignal: Int, backSignal: Int, vm: RemoteViewModel, 
  * on each press it bounces and its badge morphs into the next expressive shape.
  */
 @Composable
-private fun PressButton(label: String, icon: Int, primary: Boolean, signal: Int, onPress: () -> Unit, modifier: Modifier) {
+internal fun PressButton(label: String, icon: Int, primary: Boolean, signal: Int, onPress: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val container = if (primary) colors.primary else colors.secondaryContainer
     val content = if (primary) colors.onPrimary else colors.onSecondaryContainer

@@ -87,9 +87,11 @@ fun App(vm: RemoteViewModel) {
                     onManual = vm::connectManual,
                     onPin = vm::submitPin,
                     onDismissPin = vm::dismissPin,
+                    onBluetooth = vm::openBluetooth,
                     contentPadding = padding,
                 )
                 Screen.Remote -> RemoteScreen(ui, vm, padding)
+                Screen.Bluetooth -> com.pptier.remote.ui.BluetoothScreen(vm, padding)
             }
         }
     }
