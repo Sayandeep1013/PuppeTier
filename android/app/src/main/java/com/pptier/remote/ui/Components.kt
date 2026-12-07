@@ -377,18 +377,17 @@ internal fun AboutSheet(vm: RemoteViewModel, live: Boolean, onDismiss: () -> Uni
             }
 
             SectionHeader("Help")
-            ListItem(
-                headlineContent = { Text("How to set up and test") },
-                supportingContent = { Text("Step-by-step guide, laptop app download and source code") },
-                leadingContent = { Icon(painterResource(R.drawable.ic_code), null) },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.large)
-                    .clickableRow {
+            OtherWayCard(
+                icon = R.drawable.ic_code,
+                title = "Set-up guide and laptop app",
+                body = "Opens the PuppeTier page on GitHub",
+                onClick = {
+                    runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${BuildConfig.GITHUB_REPO}")))
-                    },
+                    }
+                },
             )
-            HorizontalDivider()
+            HorizontalDivider(Modifier.padding(top = 4.dp))
             Text(
                 "No account, no ads, no tracking. PuppeTier talks to your laptop over Bluetooth, and only goes online to check for updates.",
                 style = MaterialTheme.typography.bodyMedium,
