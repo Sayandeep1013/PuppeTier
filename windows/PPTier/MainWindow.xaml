@@ -135,7 +135,7 @@
                     </ui:CardAction.Icon>
                     <StackPanel>
                         <ui:TextBlock x:Name="UpdateBannerTitle" Style="{StaticResource RowTitle}" />
-                        <ui:TextBlock Text="See what's new and install it under Updates." Style="{StaticResource RowCaption}" />
+                        <ui:TextBlock Text="See what's new under Updates, at the bottom." Style="{StaticResource RowCaption}" />
                     </StackPanel>
                 </ui:CardAction>
 
