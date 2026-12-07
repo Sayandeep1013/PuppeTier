@@ -1,0 +1,49 @@
+name: Test report
+description: Results from the PuppeTier test checklist (docs/TESTING.md).
+labels: [test report]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for testing! The checklist is in [docs/TESTING.md](https://github.com/Sayandeep1013/PuppeTier/blob/main/docs/TESTING.md). Write ✅ or ❌ after each number."
+  - type: input
+    id: version
+    attributes:
+      label: PuppeTier version
+      placeholder: "1.0.1"
+    validations:
+      required: true
+  - type: input
+    id: devices
+    attributes:
+      label: Phone + Android version, laptop + Windows version
+      placeholder: "Pixel 8 (Android 16) + Dell XPS 13 (Windows 11)"
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: Presenting with
+      multiple: true
+      options: [PowerPoint, LibreOffice Impress, Google Slides / a browser, A PDF viewer, Bluetooth keyboard mode]
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      value: |
+        A1 A2 A3:
+        B1 B2 B3 B4 B5:
+        C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13:
+        D1 D2 D3:
+        E1 E2 E3 E4:
+        Extras tried:
+    validations:
+      required: true
+  - type: textarea
+    id: problems
+    attributes:
+      label: What went wrong
+      description: For each ❌, what you did, what you expected and what happened.
+  - type: textarea
+    id: feel
+    attributes:
+      label: Anything slow, confusing or ugly? Would you use it for a real talk?

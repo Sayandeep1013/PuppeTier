@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: User guide
+    url: https://github.com/Sayandeep1013/PuppeTier/blob/main/docs/GUIDE.md
+    about: How every screen and button works, and fixes for common problems.

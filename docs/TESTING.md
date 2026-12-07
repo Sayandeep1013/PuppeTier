@@ -1,97 +1,131 @@
-# Testing PuppeTier with friends
+# Test PuppeTier
 
-About 15 minutes per person. You need:
-- A **Windows 10/11 laptop** with Bluetooth.
-- An **Android phone** (Android 8 or newer).
-- A presentation open in **PowerPoint** or **LibreOffice Impress** (free: libreoffice.org).
+Thanks for helping! This takes about **20 minutes**. Go through the checks in order and note **✅ / ❌** for each, then [send the results](#how-to-report).
 
-## 1. Get the two apps
+New to PuppeTier? The [user guide](GUIDE.md) explains every screen. You don't need to read it first.
 
-Both come from the latest release: https://github.com/Sayandeep1013/PuppeTier/releases/latest
-- **Laptop:** download `PuppeTier.exe`.
-- **Phone:** open the page on the phone and download `PuppeTier-Android.apk`. Or send it over WhatsApp or Drive.
+## You need
 
-## 2. Install
+- A **Windows 10 or 11 laptop** with Bluetooth.
+- An **Android phone**, version 8 or newer.
+- A presentation with **at least 5 slides**, with speaker notes on a couple of them. PowerPoint or **LibreOffice Impress** (free from libreoffice.org) both work. A deck with animations is a bonus.
+- Optional: a Google Slides deck, and a second phone.
 
-**Laptop**
-1. Put `PuppeTier.exe` somewhere you can write to, e.g. the Desktop or Documents, not *Program Files*. Double-click it.
-2. The first time, Windows may say **"Windows protected your PC"**. Click **More info → Run anyway**. The app is signed with our own certificate, which Windows doesn't know yet.
-3. A window opens with a name like **Orange Guava**.
-   - ✅ Expect: the line under the name says *"Ready · phones nearby can see this laptop"* with a green dot.
+Write down before you start:
+- **Phone model** and Android version (*Settings → About phone*).
+- **Laptop model** and Windows version.
 
-**Phone**
-1. Open `PuppeTier-Android.apk` on the phone. When Android asks, allow *"Install unknown apps"* for the app you opened it from (Files, Chrome, Drive or WhatsApp).
-2. Open **PuppeTier**. It shows its own name, e.g. **Jade Peach**.
-3. Tap **Allow** when it asks for *Nearby devices*. Turn Bluetooth on if it asks.
+---
 
-## 3. Connect
+## A. Install (5 min)
 
-1. On the phone, under **Laptops nearby**, tap the laptop's name.
-   - ✅ Expect: within about 5 seconds it appears.
-2. On the laptop, a card pops up: *"Jade Peach wants to control your slides"*. Click **Allow**.
-   - ✅ Expect: the phone switches to the remote, and the laptop pill says *"Connected to Jade Peach"*.
-3. Close the PuppeTier window on the laptop with the X. Then quit and reopen the phone app.
-   - ✅ Expect: PuppeTier stays in the tray (near the clock). The phone reconnects by itself, with no Allow this time.
+Download both apps from **https://github.com/Sayandeep1013/PuppeTier/releases/latest**. Full steps are in [Install](GUIDE.md#2-install).
 
-## 4. Present with PowerPoint or Impress
+| # | Do this | ✅ Expect |
+|---|---|---|
+| A1 | Laptop: download `PuppeTier.exe`, put it on the Desktop and double-click it. If you see "Windows protected your PC", click **More info → Run anyway**. | A window opens with a two-word name (e.g. *Orange Guava*) and **Ready · phones nearby can see this laptop**. |
+| A2 | Phone: download and install `PuppeTier-Android.apk`. Allow *Install unknown apps* when asked. | The app installs. |
+| A3 | Open PuppeTier on the phone. Allow *Nearby devices*, and turn Bluetooth on if asked. | The phone shows its own name (e.g. *Green Radish*) with a slowly pulsing shape. |
 
-1. Open your presentation on the laptop. Don't start the slideshow.
-   - ✅ Expect on the phone:
-     - the app name and the file name
-     - a picture of the current slide
-     - "Slide 1 / N"
-     - your speaker notes
-     - a strip of slide pictures at the bottom
-2. Tap **Start slideshow** on the phone.
-   - ✅ Expect: the slideshow starts on the laptop. The phone says *"Live on the big screen"* and the timer starts.
-3. Press **NEXT** a few times, then **BACK**.
-   - ✅ Expect: the laptop follows instantly. On the phone, the number, picture, title, notes and "Next press shows" all update.
-4. Press the **volume down** and **volume up** keys.
-   - ✅ Expect: the same as NEXT and BACK.
-5. In the strip, tap a slide. Then tap it again, or tap **Show everyone**.
-   - ✅ Expect: the first tap only previews it on the phone. The second tap shows it on the laptop.
-6. Tap the **eye** button at the top.
-   - ✅ Expect: the laptop screen goes black and the phone says *"Screen is blank"*. Tap again to bring it back.
-7. Go to the last slide and press **NEXT** once more.
-   - ✅ Expect: *"Nothing: the slideshow has ended"*. Press NEXT again and the slideshow closes.
-8. In the **⋮** menu, try **End the slideshow** and **Back to the first slide**.
-9. PowerPoint only: on a slide with animations, NEXT plays them one by one, and the phone shows *"2 of 4 animations on this slide"*.
+## B. Connect (3 min)
 
-## 5. Present from a browser (Google Slides, Canva, PDF)
+| # | Do this | ✅ Expect |
+|---|---|---|
+| B1 | Look at **Laptops nearby** on the phone. | The laptop's name appears within ~5 seconds. |
+| B2 | Tap it. | The phone says *Click Allow on …*. The laptop shows *"… wants to control your slides"*. |
+| B3 | Click **Allow** on the laptop. | The phone switches to the remote. The laptop says **Connected to …**. |
+| B4 | Close the laptop window with **X**. | PuppeTier keeps running in the tray, near the clock. The phone stays connected. |
+| B5 | Swipe PuppeTier away on the phone (close it fully), then open it again. | It reconnects by itself, with no Allow this time. |
 
-1. Close PowerPoint/Impress. Open Google Slides in the browser and start its slideshow on the laptop.
-   - ✅ Expect: the phone shows *"Buttons press keys in Chrome"* (or Edge, Opera…).
-2. Press **NEXT** and **BACK**.
-   - ✅ Expect: the slides move.
-3. Optional: open a deck in Impress again *and* stay in the browser.
-   - ✅ Expect: the phone shows **Impress | Keys** at the top so you can choose.
+## C. Present with PowerPoint or Impress (7 min)
 
-## 6. Things that should recover by themselves
+Open your deck on the laptop, but **don't** start the slideshow.
 
-- **Walk away** about 15 m with the phone, then come back.
-  - ✅ Expect: *"Reconnecting…"*, then connected again.
-- **Quit PuppeTier on the laptop** (tray icon → Quit), then start it again.
-  - ✅ Expect: the phone reconnects within a few seconds.
-- **Turn the phone's Bluetooth off and on.**
-  - ✅ Expect: the phone asks you to turn it on, then finds the laptop again.
+| # | Do this | ✅ Expect |
+|---|---|---|
+| C1 | Look at the phone. | The app name and file name, a picture of slide 1, *1 / N*, your notes, and a strip of slide pictures. |
+| C2 | Tap **Start slideshow**. | The show starts on the laptop. The phone says *Live on the big screen* and the timer runs. |
+| C3 | **NEXT** three times, then **BACK** once. | The laptop follows instantly, every time. The picture, number, title and notes on the phone follow too. |
+| C4 | Press **volume down**, then **volume up**. | The same as NEXT and BACK. |
+| C5 | In the strip, tap a slide **once**. | It previews on the phone only. The big screen doesn't change. |
+| C6 | Tap **Show everyone**. | The big screen jumps to that slide. |
+| C7 | Tap the **eye** button, then tap it again. | The big screen goes black, then comes back. |
+| C8 | Tap the notes card. | The notes hide. Tap again and they show. |
+| C9 | **⋮ → Back to the first slide**. | It asks first. Confirm, and it goes to slide 1. |
+| C10 | Go to the last slide and press **NEXT**, then **NEXT** again. | First: *Nothing: the slideshow has ended*. Second: the show closes. |
+| C11 | Start again, then **⋮ → End the slideshow**. | It asks first, then the show ends. |
+| C12 | *(Animations only)* On a slide with animations, press **NEXT**. | Animations play one at a time. The phone shows *2 of 4 animations on this slide*. |
+| C13 | Turn the phone sideways. | The remote rearranges into two columns. Nothing overlaps or gets cut off. |
 
-## 7. Updates (when a newer version is out)
+## D. Other apps (3 min)
 
-- **Laptop:** PuppeTier shows *"Update available"* (or click **Check for updates**). Click **Update**.
-  - ✅ Expect: a progress bar, then PuppeTier closes and opens again by itself with *"Updated to vX"*. Windows shows no warning this time.
-- **Phone:** a card says *"Update to vX available"*. Tap **Update**, then **Install** in Android's dialog.
-  - ✅ Expect: the app restarts on the new version and reconnects to the laptop.
+| # | Do this | ✅ Expect |
+|---|---|---|
+| D1 | Close PowerPoint/Impress. Start a Google Slides (or PDF) slideshow on the laptop. | The phone says *Buttons press keys in Chrome* (or your browser). |
+| D2 | **NEXT** and **BACK**. | The slides move. |
+| D3 | Open a deck in Impress/PowerPoint again, but keep the browser in front. | An **Impress \| Keys** switch appears at the top of the phone. Each choice drives the right app. |
 
-## 8. If something goes wrong, send us
+## E. Recovering (3 min)
 
-1. What you did, what you expected, and what happened. A phone screenshot helps.
-2. The laptop's log file. Press **Win + R**, paste `%LOCALAPPDATA%\PuppeTier`, press Enter, and send `pptier.log`.
-3. The phone model and the laptop model.
+| # | Do this | ✅ Expect |
+|---|---|---|
+| E1 | Walk about 15 m away with the phone, then come back. | *Reconnecting…*, then connected again by itself. |
+| E2 | Laptop: right-click the tray icon → **Quit PuppeTier**. Start it again. | The phone reconnects within a few seconds. |
+| E3 | Turn the phone's Bluetooth off, then on. | The phone asks for Bluetooth, then finds the laptop again. |
+| E4 | Laptop: **Phones → Forget** your phone. Connect again from the phone. | The laptop asks for **Allow** again. |
 
-## Starting fresh
+## F. Optional extras
 
-- **Laptop:** in PuppeTier, click **Forget** next to a phone to make it ask for Allow again.
-- **Phone:** long-press PuppeTier → App info → Storage → Clear data. This gives the phone a new name.
-- **Remove completely:**
-  - Laptop: quit PuppeTier, delete `PuppeTier.exe`, and delete the folders `%APPDATA%\PuppeTier` and `%LOCALAPPDATA%\PuppeTier`.
-  - Phone: uninstall the app.
+| # | Do this | ✅ Expect |
+|---|---|---|
+| F1 | **Second phone:** connect it while the first one is connected. | The laptop asks to Allow it. Both phones can control the show. |
+| F2 | **Block:** connect a phone and click **Block** on the laptop. | The phone says it's blocked. **Unblock** on the laptop lets it ask again. |
+| F3 | **Bluetooth keyboard:** phone home screen → **Laptop without PuppeTier?** Pair with any laptop, Mac included. | NEXT/BACK move the slides as arrow keys. |
+| F4 | **Start with Windows:** switch it on in the laptop app, then restart the laptop. | PuppeTier is in the tray after sign-in. |
+| F5 | **Updates:** when we tell you a new version is out, update both apps **from inside the apps** (see [Updates](GUIDE.md#8-updates)). | Both restart on the new version. The phone reconnects by itself. |
+
+## Also tell us
+
+- Anything that felt **slow**, **confusing** or **ugly**. Screenshots are great.
+- Any text that's **cut off** or **overlapping** on your phone.
+- Whether you'd actually use it for a real talk, and what's missing.
+
+---
+
+## How to report
+
+**Easiest:** copy the template below into a message to the person who sent you PuppeTier.
+
+**With a GitHub account:** open an issue at https://github.com/Sayandeep1013/PuppeTier/issues/new/choose. Pick **Test report** for the full checklist, or **Bug** for one problem.
+
+```
+PuppeTier test report
+Version (phone ⋮ → About):
+Phone + Android version:
+Laptop + Windows version:
+Presentation app: PowerPoint / Impress / Google Slides / other
+
+A1 A2 A3:
+B1 B2 B3 B4 B5:
+C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13:
+D1 D2 D3:
+E1 E2 E3 E4:
+Extras tried:
+
+What went wrong (what you did → what you expected → what happened):
+
+Anything slow, confusing or ugly:
+```
+
+**For a problem on the laptop, attach its log:**
+1. Press **Win + R**.
+2. Paste `%LOCALAPPDATA%\PuppeTier` and press Enter.
+3. Send the file **`pptier.log`**.
+
+It records connections and update checks: no slides, notes or window titles.
+
+## Start over
+
+- **Laptop:** **Forget** a phone to make it ask for Allow again.
+- **Phone:** **App info → Storage → Clear data** gives the phone a fresh name and forgets laptops.
+- To remove PuppeTier completely, see [Remove PuppeTier](GUIDE.md#10-remove-puppetier).

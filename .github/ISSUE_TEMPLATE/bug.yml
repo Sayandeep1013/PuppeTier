@@ -1,0 +1,37 @@
+name: Bug
+description: Something didn't work the way you expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Screenshots help a lot.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PuppeTier version
+      description: "Phone: ⋮ → About and updates. Laptop: the Updates section."
+      placeholder: "1.0.1"
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: "Pixel 8, Android 16"
+  - type: input
+    id: laptop
+    attributes:
+      label: Laptop and Windows version
+      placeholder: "Dell XPS 13, Windows 11"
+  - type: dropdown
+    id: app
+    attributes:
+      label: Presenting with
+      options: [PowerPoint, LibreOffice Impress, Google Slides / a browser, A PDF viewer, Bluetooth keyboard mode, Other]
+  - type: textarea
+    id: log
+    attributes:
+      label: Laptop log (optional)
+      description: "Press Win + R, paste %LOCALAPPDATA%\PuppeTier, press Enter, and drag pptier.log here."

@@ -101,6 +101,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="docs/release-notes/${GITHUB_REF_NAME}.md"
-          if [ -f "$notes" ]; then args=(--notes-file "$notes"); else args=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" files/PuppeTier.exe files/PuppeTier-Android.apk files/PuppeTier-Play.aab \
-            --title "PuppeTier ${{ needs.version.outputs.name }}" "${args[@]}"
+          if [ -f "$notes" ]; then cp "$notes" notes.md; else echo "PuppeTier ${GITHUB_REF_NAME}" > notes.md; fi
+          # Checksums, so anyone can check that a download is the real file.
+          (cd files && sha256sum PuppeTier.exe PuppeTier-Android.apk PuppeTier-Play.aab > SHA256SUMS.txt)
+          {
+            echo
+            echo "<details><summary>SHA-256 checksums</summary>"
+            echo
+            echo '```'
+            cat files/SHA256SUMS.txt
+            echo '```'
+            echo "</details>"
+          } >> notes.md
+          gh release create "$GITHUB_REF_NAME" files/PuppeTier.exe files/PuppeTier-Android.apk files/PuppeTier-Play.aab files/SHA256SUMS.txt \
+            --title "PuppeTier ${{ needs.version.outputs.name }}" --notes-file notes.md

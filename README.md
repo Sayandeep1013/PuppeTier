@@ -34,6 +34,9 @@ It talks over **Bluetooth**, so there's **no Wi-Fi to share, no pairing and no c
 | **Install** | Open the file. Allow *Install unknown apps* once if Android asks. | Nothing to install: double-click it. It's one file. |
 | **Updates** | Inside the app: tap **Update** when it offers one. | Inside the app: click **Update**, it restarts itself. |
 
+📖 **[User guide](docs/GUIDE.md)**: every screen and button, updates, and fixes for common problems.<br>
+🧪 **Testing for us?** Follow the **[test checklist](docs/TESTING.md)** (about 20 minutes), then send a [test report](https://github.com/Sayandeep1013/PuppeTier/issues/new/choose).
+
 > **"Windows protected your PC"?** On the very first run, click **More info → Run anyway**. The app is signed with our own certificate, which Windows doesn't know yet. Updates after that install from inside the app.
 
 ## How it works
@@ -75,7 +78,7 @@ No account, no ads, no tracking. Slides, notes and pictures go straight from you
 | [`android/`](android) | **PuppeTier for Android**: Kotlin, Jetpack Compose, Material 3 Expressive. `github` and `play` flavours: the first updates itself from GitHub Releases, the second through Google Play. |
 | [`windows/PPTier/`](windows/PPTier) | **PuppeTier for Windows**: .NET 10, WPF with [WPF-UI](https://github.com/lepoco/wpfui) (Fluent). Bluetooth LE GATT server, PowerPoint (COM) and LibreOffice Impress (UNO) control, keys mode, signed self-updater. |
 | [`laptop/`](laptop) | The older Wi-Fi helper (`node server.js`) with interactive web slides. On the phone: ⋮ → *Connect over Wi-Fi (advanced)*. |
-| [`docs/`](docs) | [Testing guide](docs/TESTING.md) · [Releasing](docs/RELEASING.md) · [Play Store listing](docs/store/play-listing.md) · [Later](docs/LATER.md) · [design specs](docs/specs) |
+| [`docs/`](docs) | [User guide](docs/GUIDE.md) · [Test checklist](docs/TESTING.md) · [Releasing](docs/RELEASING.md) · [Play Store listing](docs/store/play-listing.md) · [Later](docs/LATER.md) · [Ideas](docs/ideas) · [design specs](docs/specs) |
 
 **Builds run on GitHub Actions**, so nothing heavy runs locally:
 - Every push to `main` builds the APK, the Play bundle and the exe.
