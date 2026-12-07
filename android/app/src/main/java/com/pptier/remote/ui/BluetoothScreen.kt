@@ -83,10 +83,11 @@ import com.pptier.remote.bt.BluetoothKeyboard.Status
 fun BluetoothScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
     val status by vm.bt.status.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.bt.start() }
+    val motion = MaterialTheme.motionScheme
 
     AnimatedContent(
         targetState = status is Status.Connected,
-        transitionSpec = { (fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.defaultSpatialSpec(), initialScale = 0.92f)) togetherWith fadeOut() },
+        transitionSpec = { (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.92f)) togetherWith fadeOut() },
         label = "bt",
     ) { connected ->
         val s = status
