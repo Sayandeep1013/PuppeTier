@@ -193,7 +193,7 @@ fun HeroShape(
                         }
                         // Stroke the outline directly: Modifier.border clips its stroke on complex shapes, which broke the ring into arcs.
                         .drawBehind {
-                            drawOutline(backShape.createOutline(size, layoutDirection, this), color, style = Stroke(1.5.dp.toPx()))
+                            drawOutline(backShape.createOutline(this.size, layoutDirection, this), color, style = Stroke(1.5.dp.toPx()))
                         }
                 )
             }
