@@ -81,7 +81,7 @@ public sealed class ImpressController : ISlidesApp
                 if (index != s.Total - 1) pastEnd = false;
                 s.Ended = pastEnd || index < 0 || index >= s.Total;
                 s.Slide = s.Ended ? s.Total : index + 1;
-                s.Blank = (bool)Call(ctrl, "isPaused")!;
+                s.Blank = !s.Ended && (bool)Call(ctrl, "isPaused")!; // the "click to exit" screen also counts as paused
             }
             else
             {

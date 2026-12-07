@@ -14,6 +14,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 
@@ -44,16 +45,22 @@ private fun emphasized(t: Typography) = t.copy(
     labelLarge = t.labelLarge.copy(fontWeight = FontWeight.Bold),
 )
 
+private fun colorful(c: Color): Boolean {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    return hsv[1] > 0.18f
+}
+
 /** Material 3 Expressive: phone's own colours (Android 12+), springy expressive motion, bold type. */
 @Composable
 fun PPTierTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> Dark
-        else -> Light
-    }
+    val dynamic = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else null
+    // Some phones (Nothing, monochrome wallpapers) give a grey palette: then the app uses its own colours.
+    val scheme = dynamic?.takeIf { colorful(it.primary) && colorful(it.secondaryContainer) } ?: if (dark) Dark else Light
     MaterialExpressiveTheme(
         colorScheme = scheme,
         motionScheme = MotionScheme.expressive(),

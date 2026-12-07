@@ -267,14 +267,17 @@ private fun InfoPane(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (view.sources.deckAvailable) SourceSwitch(view.source) { vm.send("source", mapOf("source" to it)) }
-            else if (view.sources.canPick) ControlPicker(view) { vm.send("source", mapOf("source" to it)) }
-            AnimatedVisibility(!view.ready, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            // While a deck is presenting, the picker would only push your notes down: it comes back when the show ends.
+            else if (view.sources.canPick && !(view.isPowerPoint && view.ready)) ControlPicker(view) { vm.send("source", mapOf("source" to it)) }
+            // A deck that's open but not presenting gets its Start button inside the Now card, to save room.
+            val inlineStart = view.isPowerPoint && view.canStart
+            AnimatedVisibility(!view.ready && !inlineStart, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 NotReadyCard(view) { vm.send("start") }
             }
             if (view.isKeys) {
                 if (view.ready) KeysCard(view, vm)
             } else {
-                NowCard(view, thumb)
+                NowCard(view, thumb) { vm.send("start") }
                 NextUpCard(view, thumb)
             }
             AnimatedVisibility(view.poll != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -337,13 +340,7 @@ private fun shortApp(app: String) = if (app.startsWith("LibreOffice")) "Impress"
 @Composable
 private fun ControlPicker(view: RemoteView, onSelect: (String) -> Unit) {
     val slides = view.source == "ppt"
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "BUTTONS CONTROL",
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp),
-        )
+    Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             ToggleButton(
                 checked = slides,
@@ -397,7 +394,7 @@ private fun NotReadyCard(view: RemoteView, onStart: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (view.canStart) {
                 Box(
-                    Modifier.size(52.dp).clip(rememberPolygonShape(MaterialShapes.Clover4Leaf)).background(colors.tertiary),
+                    Modifier.size(52.dp).clip(rememberPolygonShape(MaterialShapes.Cookie9Sided)).background(colors.tertiary),
                     contentAlignment = Alignment.Center,
                 ) { Icon(painterResource(R.drawable.ic_slides), null, tint = colors.onTertiary, modifier = Modifier.size(26.dp)) }
             } else {
@@ -460,7 +457,7 @@ private fun SlidePicture(thumb: Thumb, title: String, number: Int?, corner: Dp, 
 
 /** What the audience sees right now: the slide, where you are in the deck, and its title. */
 @Composable
-private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?) {
+private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?, onStart: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     Card(shape = RoundedCornerShape(32.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh)) {
@@ -507,9 +504,24 @@ private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?) {
             ) { t ->
                 Text(t, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            if (view.total > 1) {
-                val progress by animateFloatAsState((view.slide + 1) / view.total.toFloat(), motion.defaultSpatialSpec(), label = "deck")
-                LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            AnimatedContent(
+                targetState = !view.ready && view.canStart,
+                transitionSpec = { (fadeIn(motion.defaultEffectsSpec()) + scaleIn(initialScale = 0.92f)) togetherWith fadeOut(motion.fastEffectsSpec()) },
+                label = "startOrProgress",
+            ) { waiting ->
+                if (waiting) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(view.hint.ifBlank { "Ready when you are" }, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        Button(onClick = onStart, modifier = Modifier.height(52.dp)) {
+                            Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Start slideshow", style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                } else if (view.total > 1) {
+                    val progress by animateFloatAsState((view.slide + 1) / view.total.toFloat(), motion.defaultSpatialSpec(), label = "deck")
+                    LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                }
             }
         }
     }
