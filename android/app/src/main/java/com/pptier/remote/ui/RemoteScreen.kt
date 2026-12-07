@@ -193,7 +193,12 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
                 }
             } else {
                 // Portrait: info on top, NEXT and BACK under the thumb at the bottom.
-                val buttonsHeight = (maxHeight * 0.34f).coerceIn(176.dp, 320.dp)
+                // With no slide pictures to show (keys mode), NEXT and BACK take the room instead of leaving it empty.
+                val rich = view.slides.isNotEmpty()
+                val buttonsHeight by animateDpAsState(
+                    if (rich) (maxHeight * 0.34f).coerceIn(176.dp, 320.dp) else (maxHeight * 0.58f).coerceIn(240.dp, 560.dp),
+                    MaterialTheme.motionScheme.defaultSpatialSpec(), label = "buttons",
+                )
                 Column(Modifier.fillMaxSize().padding(horizontal = Space.Edge).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     top()
                     ReconnectingBanner(ui)
