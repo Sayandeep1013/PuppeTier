@@ -389,7 +389,9 @@ public partial class MainWindow : FluentWindow
     /** Scroll to the Updates card (from the tray's "Check for updates" or the banner at the top). */
     public void ShowUpdates() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
     {
-        UpdateCard.BringIntoView();
+        // The "Updates" title at the top of the view, so the whole card (and its notes) is in sight.
+        var top = UpdatesHeader.TransformToAncestor(Page).Transform(new Point(0, 0)).Y + Page.Margin.Top;
+        Scroller.ScrollToVerticalOffset(Math.Max(0, top - 8));
         if (UpdateButton.IsVisible && UpdateButton.IsEnabled) UpdateButton.Focus();
     }));
 
