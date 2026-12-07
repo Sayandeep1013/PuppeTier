@@ -171,8 +171,8 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
             val top: @Composable () -> Unit = {
                 TopBar(ui, view, vm, onAsk = { ask = it }, onAbout = { about = true })
             }
-            val info: @Composable (Modifier) -> Unit = { m ->
-                InfoPane(view, ui.clockOffset, picked, thumbLoader, vm, onClosePreview = { picked = null }, m)
+            val info: @Composable (Modifier, (@Composable () -> Unit)?) -> Unit = { m, inner ->
+                InfoPane(view, ui.clockOffset, picked, thumbLoader, vm, onClosePreview = { picked = null }, m, compact = wide, inner = inner)
             }
             val strip: @Composable () -> Unit = { if (view.slides.isNotEmpty()) SlideStrip(view, picked, thumbLoader, onTile) }
             val dim = !ui.online
@@ -187,8 +187,8 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
                     Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         top()
                         ReconnectingBanner(ui)
-                        info(Modifier.weight(1f).fillMaxWidth())
-                        strip()
+                        // Sideways there's little height: the strip scrolls with the cards, so the current slide gets the room.
+                        info(Modifier.weight(1f).fillMaxWidth(), strip)
                     }
                 }
             } else {
@@ -202,7 +202,7 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
                 Column(Modifier.fillMaxSize().padding(horizontal = Space.Edge).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     top()
                     ReconnectingBanner(ui)
-                    info(Modifier.weight(1f).fillMaxWidth())
+                    info(Modifier.weight(1f).fillMaxWidth(), null)
                     strip()
                     PressButtons(nextSignal, backSignal, vm, dim, Modifier.fillMaxWidth().height(buttonsHeight))
                 }
@@ -366,13 +366,15 @@ private fun InfoPane(
     vm: RemoteViewModel,
     onClosePreview: () -> Unit,
     modifier: Modifier,
+    compact: Boolean = false,
+    inner: (@Composable () -> Unit)? = null,
 ) {
     var lastPicked by remember { mutableIntStateOf(0) }
     if (picked != null) lastPicked = picked
     val scroll = rememberScrollState()
     Box(modifier) {
         Column(
-            Modifier.fillMaxSize().fadingEdges(scroll).verticalScroll(scroll).padding(vertical = 4.dp),
+            Modifier.fillMaxSize().fadingEdges(scroll, 12.dp).verticalScroll(scroll).padding(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(Space.Gap),
         ) {
             if (view.sources.deckAvailable) SourceSwitch(view.source) { vm.send("source", mapOf("source" to it)) }
@@ -386,9 +388,10 @@ private fun InfoPane(
             if (view.isKeys) {
                 if (view.ready) KeysCard(view, vm)
             } else {
-                NowCard(view, thumb, onStart = { vm.send("start") }, onStartHere = { vm.send("startHere") })
+                NowCard(view, thumb, onStart = { vm.send("start") }, onStartHere = { vm.send("startHere") }, compact = compact)
                 NextUpCard(view, thumb)
             }
+            inner?.invoke()
             AnimatedVisibility(view.poll != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 view.poll?.let { PollCard(it, offset) }
             }
@@ -562,7 +565,13 @@ private fun NumberTag(n: Int, modifier: Modifier) {
 
 /** What the audience sees right now: the slide, where you are in the deck, and its title. */
 @Composable
-private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?, onStart: () -> Unit, onStartHere: () -> Unit) {
+private fun NowCard(
+    view: RemoteView,
+    thumb: suspend (Int) -> ImageBitmap?,
+    onStart: () -> Unit,
+    onStartHere: () -> Unit,
+    compact: Boolean = false,
+) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh)) {
@@ -576,7 +585,11 @@ private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?, onSt
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (view.thumbs) {
-                    SlidePicture(rememberThumb(view, view.slide, thumb), view.title, null, 16.dp, Modifier.weight(1.4f))
+                    // Held sideways the card is wide but short: a fixed-size picture leaves room for the title and Start.
+                    SlidePicture(
+                        rememberThumb(view, view.slide, thumb), view.title, null, 16.dp,
+                        if (compact) Modifier.width(184.dp) else Modifier.weight(1.4f),
+                    )
                 }
                 Column(
                     Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "Slide ${view.slide + 1} of ${view.total}" },

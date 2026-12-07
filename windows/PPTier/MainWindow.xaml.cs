@@ -126,7 +126,7 @@ public partial class MainWindow : FluentWindow
         bool keys = view != null && view.TryGetValue("source", out var s) && s as string == "keys";
         SlidesDot.Fill = new SolidColorBrush(slidesReady ? Good : Idle);
         SlidesIcon.Symbol = keys ? SymbolRegular.Keyboard24 : SymbolRegular.SlideMultiple24;
-        Ripple.Visibility = Ripple2.Visibility = bluetoothReady ? Visibility.Visible : Visibility.Hidden;
+        ShowRings(bluetoothReady);
 
         var phones = app.Ble.Phones;
         asking = phones.FirstOrDefault(p => p.Pending);
@@ -559,7 +559,8 @@ public partial class MainWindow : FluentWindow
         BackShape.Fill = new SolidColorBrush(Color.FromArgb(0x38, color.R, color.G, color.B));
         FrontShape.Data = Cookie(9, 0.065);
         FrontShape.Fill = new LinearGradientBrush(Accent.Mix(color, Colors.White, 0.18), color, new Point(0.2, 0), new Point(0.8, 1));
-        Ripple.Stroke = Ripple2.Stroke = new SolidColorBrush(Color.FromArgb(0x90, color.R, color.G, color.B));
+        Ripple.Data = Ripple2.Data = BackShape.Data;
+        Ripple.Stroke = Ripple2.Stroke = new SolidColorBrush(Color.FromArgb(0xB0, color.R, color.G, color.B));
         if (!Motion) return;
 
         // Slow, quiet motion: the shapes turn against each other and the front one breathes.
@@ -574,18 +575,44 @@ public partial class MainWindow : FluentWindow
 
         // Rings that drift outwards, half a beat apart: "phones nearby can see me".
         Ring(RippleScale, Ripple, TimeSpan.Zero);
-        Ring(RippleScale2, Ripple2, TimeSpan.FromSeconds(1.4));
+        Ring(RippleScale2, Ripple2, TimeSpan.FromSeconds(RingSeconds / 2));
     }
 
+    private const double RingSeconds = 3.6;
+
+    /**
+     * One ring: an outline of the back shape that starts exactly on its edge, grows outwards and fades.
+     * It fades in over the first moment and out slowly, so it never pops in or cuts across the shapes.
+     */
     private static void Ring(ScaleTransform scale, UIElement ring, TimeSpan delay)
     {
-        var grow = new DoubleAnimation(0.55, 1.0, TimeSpan.FromSeconds(2.8))
+        var length = TimeSpan.FromSeconds(RingSeconds);
+        var grow = new DoubleAnimation(1.0, 1.22, length)
         {
-            BeginTime = delay, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            BeginTime = delay, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
         };
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
-        ring.BeginAnimation(OpacityProperty, new DoubleAnimation(0.8, 0, TimeSpan.FromSeconds(2.8)) { BeginTime = delay, RepeatBehavior = RepeatBehavior.Forever });
+
+        var fade = new DoubleAnimationUsingKeyFrames { BeginTime = delay, RepeatBehavior = RepeatBehavior.Forever, Duration = length };
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        fade.KeyFrames.Add(new SplineDoubleKeyFrame(0.7, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(RingSeconds * 0.2)), new KeySpline(0.3, 0, 0.4, 1)));
+        fade.KeyFrames.Add(new SplineDoubleKeyFrame(0, KeyTime.FromTimeSpan(length), new KeySpline(0.2, 0, 0.6, 1)));
+        ring.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private bool? ringsOn;
+
+    /** The rings mean "phones nearby can see this laptop": they ease in and out with that, never switch abruptly. */
+    private void ShowRings(bool on)
+    {
+        if (ringsOn == on) return;
+        ringsOn = on;
+        double target = on && Motion ? 1 : 0;
+        Rings.BeginAnimation(OpacityProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(700))
+        {
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+        });
     }
 
     /** A phone just connected: a springy little bounce. */

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -142,7 +143,7 @@ fun HeroShape(
     val t = rememberInfiniteTransition(label = "hero")
     val turn by t.animateFloat(0f, 360f, infiniteRepeatable(tween(72_000, easing = LinearEasing)), label = "turn")
     val breathe by t.animateFloat(0.965f, 1.035f, infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe")
-    val wave by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2800, easing = LinearEasing)), label = "wave")
+    val wave by t.animateFloat(0f, 1f, infiniteRepeatable(tween(3600, easing = LinearEasing)), label = "wave")
 
     var from by remember { mutableStateOf(shape) }
     var to by remember { mutableStateOf(shape) }
@@ -161,17 +162,23 @@ fun HeroShape(
 
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         if (searchAlpha > 0f) {
+            // While searching, two outlines of the back shape drift outwards, half a beat apart. Each one starts exactly
+            // on the back shape's edge and turns with it, so it never cuts across the shapes; it fades in over the first
+            // moment and out slowly, so nothing pops.
             for (offset in listOf(0f, 0.5f)) {
                 val p = (wave + offset) % 1f
+                val fadeIn = FastOutSlowInEasing.transform((p / 0.2f).coerceAtMost(1f))
+                val fadeOut = 1f - FastOutSlowInEasing.transform(((p - 0.2f) / 0.8f).coerceIn(0f, 1f))
                 Box(
                     Modifier
-                        .fillMaxSize()
+                        .fillMaxSize(0.9f)
                         .graphicsLayer {
-                            val s = 0.62f + 0.4f * FastOutSlowInEasing.transform(p)
+                            val s = 1f + 0.22f * LinearOutSlowInEasing.transform(p)
                             scaleX = s; scaleY = s
-                            alpha = (1f - p) * 0.7f * searchAlpha
+                            rotationZ = turn
+                            alpha = fadeIn * fadeOut * 0.7f * searchAlpha
                         }
-                        .border(2.dp, color.copy(alpha = 0.7f), CircleShape)
+                        .border(1.5.dp, color, backShape)
                 )
             }
         }

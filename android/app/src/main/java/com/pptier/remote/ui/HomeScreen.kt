@@ -17,6 +17,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -131,15 +134,8 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
             windowInsets = WindowInsets(0),
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         )
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Space.Edge)
-                .padding(bottom = Space.Section),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Space.Gap),
-        ) {
+        // Who this phone is, and what it can connect to. Side by side when the phone is held sideways.
+        val identity: @Composable ColumnScope.() -> Unit = {
             // Identity: who this phone is, so the person at the laptop knows which one to allow.
             HeroShape(
                 size = 168.dp,
@@ -164,6 +160,8 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
                 )
             }
 
+        }
+        val actions: @Composable ColumnScope.() -> Unit = {
             AnimatedVisibility(update.worthShowing(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Box(Modifier.padding(top = 4.dp)) { UpdateCard(update, vm.updater, live = false) }
             }
@@ -215,6 +213,36 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
                         body = "Use this phone as a Bluetooth keyboard instead",
                         onClick = vm::openKeyboard,
                     )
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (maxWidth > maxHeight && maxWidth >= 560.dp) {
+                Row(Modifier.fillMaxSize().padding(horizontal = Space.Edge), horizontalArrangement = Arrangement.spacedBy(Space.Section)) {
+                    Column(
+                        Modifier.weight(0.8f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = Space.Section),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Space.Gap, Alignment.CenterVertically),
+                        content = identity,
+                    )
+                    Column(
+                        Modifier.weight(1.2f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = Space.Section),
+                        verticalArrangement = Arrangement.spacedBy(Space.Gap),
+                        content = actions,
+                    )
+                }
+            } else {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Space.Edge)
+                        .padding(bottom = Space.Section),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.Gap),
+                ) {
+                    identity()
+                    actions()
                 }
             }
         }
