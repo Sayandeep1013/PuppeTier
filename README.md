@@ -13,7 +13,17 @@
 
 It talks over **Bluetooth**, so there's **no Wi-Fi to share, no pairing and no cables**. Open both apps, tap your laptop's name, and you're presenting.
 
-<!-- SCREENSHOTS -->
+<table>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/images/android-remote-live.png" alt="Phone: presenting live with LibreOffice Impress"><br><sub><b>Present.</b> Big NEXT and BACK, the slide on the big screen, its number, the deck's progress and a talk timer.</sub></td>
+  </tr>
+  <tr>
+    <td width="58%" align="center"><img src="docs/images/android-home.png" alt="Phone: home screen with a laptop nearby"><br><sub><b>Find your laptop.</b> Each phone and laptop has a friendly name and colour.</sub></td>
+    <td width="42%" align="center"><img src="docs/images/windows.png" alt="Laptop: PuppeTier for Windows"><br><sub><b>The laptop app.</b> Which phone is connected and what it controls.</sub></td>
+  </tr>
+</table>
+
+<sub>Real screenshots: a Nothing Phone controlling LibreOffice Impress on a Windows 11 laptop.</sub>
 
 ## Download
 

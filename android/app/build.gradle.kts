@@ -6,7 +6,7 @@ plugins {
 // Versions: a release passes PUPPETIER_VERSION (1.2.3) and PUPPETIER_VERSION_CODE (10203);
 // other CI builds count up by run number.
 val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-val versionNameFromCi = System.getenv("PUPPETIER_VERSION")?.takeIf { it.isNotBlank() } ?: "1.0.$buildNumber"
+val versionNameFromCi = System.getenv("PUPPETIER_VERSION")?.takeIf { it.isNotBlank() } ?: "0.0.$buildNumber" // test builds stay below every release, so they are offered it
 val versionCodeFromCi = System.getenv("PUPPETIER_VERSION_CODE")?.toIntOrNull() ?: buildNumber
 
 // The upload key, when CI has it (a PKCS12 file). Without it, release builds use the debug key so test builds still install.

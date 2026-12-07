@@ -15,7 +15,7 @@
     <ApplicationIcon>Assets\pptier.ico</ApplicationIcon>
     <Product>PuppeTier for Windows</Product>
     <Description>Control your slides from your phone</Description>
-    <Version>1.0.0</Version>
+    <Version>0.0.1</Version> <!-- test builds; releases pass -p:Version=X.Y.Z -->
 
     <!-- One double-clickable file: no installer, no .NET install needed. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
