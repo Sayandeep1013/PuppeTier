@@ -329,7 +329,10 @@ public sealed class BleServer
     private Task SendJsonAsync(Phone phone, object message) =>
         SendAsync(phone, KindJson, JsonSerializer.SerializeToUtf8Bytes(message));
 
-    /** Splits a message into notifications: [kind][flags: 1 = last] + payload. */
+    /**
+     * Splits a message into notifications: [kind][flags: 1 = last][piece number] + payload.
+     * Pieces stay small: some phones silently drop notifications near the negotiated maximum.
+     */
     private async Task SendAsync(Phone phone, byte kind, byte[] payload)
     {
         await phone.SendLock.WaitAsync();
@@ -343,16 +346,18 @@ public sealed class BleServer
                 Log.Write($"-> kind {kind}: no subscriber for {phone.Key} (subscribed: {string.Join(", ", subscribed.Select(c => c.Session.DeviceId.Id))})");
                 return;
             }
-            int max = Math.Max(20, (int)client.MaxNotificationSize) - 2;
+            int max = Math.Clamp((int)client.MaxNotificationSize, 20, 182) - 3;
             Log.Write($"-> kind {kind}, {payload.Length} bytes, chunk {max}");
+            int piece = 0;
             for (int offset = 0; ; offset += max)
             {
                 int n = Math.Min(max, payload.Length - offset);
                 bool last = offset + n >= payload.Length;
-                var frame = new byte[n + 2];
+                var frame = new byte[n + 3];
                 frame[0] = kind;
                 frame[1] = (byte)(last ? 1 : 0);
-                Array.Copy(payload, offset, frame, 2, n);
+                frame[2] = (byte)piece++;
+                Array.Copy(payload, offset, frame, 3, n);
                 var result = await ev.NotifyValueAsync(Buffer(frame), client);
                 if (result.Status != GattCommunicationStatus.Success) Log.Write($"   notify failed: {result.Status} {result.ProtocolError}");
                 if (last) break;

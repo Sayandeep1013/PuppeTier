@@ -54,6 +54,8 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
 
     private val inbox = ByteArrayOutputStream()
     private var inboxKind = 0
+    private var nextPiece = 0
+    private var skipping = false
     private var slides: JSONArray? = null
 
     /** What the laptop says about itself: {"name":"Blue Kiwi","color":"#3BA7F5","pc":"REIN"}. */
@@ -143,14 +145,23 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
 
     // ---------------------------------------------------------------- incoming
 
-    /** Messages arrive split into notifications: [kind][flags: 1 = last] + payload. */
+    /** Messages arrive split into notifications: [kind][flags: 1 = last][piece number] + payload. */
     private fun onFrame(b: ByteArray) {
-        Log.d(TAG, "frame ${b.size} bytes kind=${b.getOrNull(0)} flags=${b.getOrNull(1)}")
-        if (b.size < 2) return
+        if (b.size < 3) return
         synchronized(inbox) {
-            if (inbox.size() == 0) inboxKind = b[0].toInt()
-            inbox.write(b, 2, b.size - 2)
-            if ((b[1].toInt() and 1) == 0) return
+            val piece = b[2].toInt() and 0xFF
+            val last = (b[1].toInt() and 1) == 1
+            if (piece == 0) { inbox.reset(); inboxKind = b[0].toInt(); nextPiece = 0; skipping = false }
+            if (skipping || piece != nextPiece) {
+                // A piece went missing: drop this message rather than show garbage. The next update replaces it.
+                if (!skipping) Log.w(TAG, "lost piece $nextPiece, dropping message")
+                skipping = !last
+                inbox.reset()
+                return
+            }
+            nextPiece++
+            inbox.write(b, 3, b.size - 3)
+            if (!last) return
             val msg = inbox.toByteArray()
             inbox.reset()
             if (inboxKind == KIND_JSON) onJson(String(msg, Charsets.UTF_8)) else onPicture(msg)

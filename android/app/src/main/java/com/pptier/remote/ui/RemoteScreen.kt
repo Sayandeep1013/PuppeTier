@@ -152,7 +152,7 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             if (view == null) {
-                Waiting(ui.laptop?.name ?: "laptop")
+                Waiting(ui.laptop?.name ?: "laptop", hexColor(ui.laptopColor) ?: MaterialTheme.colorScheme.primary)
             } else {
                 val wide = maxWidth > maxHeight && maxWidth >= 600.dp
                 val thumbLoader: suspend (Int) -> ImageBitmap? = { i -> vm.thumb(i, view.slidesKey) }
@@ -657,9 +657,11 @@ private fun PreviewPanel(index: Int, view: RemoteView, thumb: suspend (Int) -> I
 }
 
 @Composable
-private fun Waiting(name: String) {
+private fun Waiting(name: String, color: Color) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        IdleMorphingBlob(size = 140.dp, color = MaterialTheme.colorScheme.primaryContainer)
+        HeroShape(size = 168.dp, color = color, searching = true) {
+            Icon(painterResource(R.drawable.ic_laptop), null, Modifier.size(44.dp))
+        }
         Spacer(Modifier.height(24.dp))
         Text("Connecting to $name…", style = MaterialTheme.typography.headlineSmall)
     }
