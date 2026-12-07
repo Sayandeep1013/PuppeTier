@@ -372,6 +372,8 @@ private fun InfoPane(
     var lastPicked by remember { mutableIntStateOf(0) }
     if (picked != null) lastPicked = picked
     val scroll = rememberScrollState()
+    // A new slide on the big screen brings the current-slide card back into view.
+    LaunchedEffect(view.slide, view.ready) { scroll.animateScrollTo(0) }
     Box(modifier) {
         Column(
             Modifier.fillMaxSize().fadingEdges(scroll, 12.dp).verticalScroll(scroll).padding(vertical = 4.dp),
