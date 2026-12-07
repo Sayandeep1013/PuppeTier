@@ -301,7 +301,6 @@ private fun KeysCard(view: RemoteView, vm: RemoteViewModel) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("CONTROLLING", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp))
             Text(view.keysApp ?: "The app in front", style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (view.title.isNotBlank()) Text(view.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 "Works with Google Slides, PDFs, Canva and more. Open PowerPoint on the laptop for slide pictures and notes.",
                 style = MaterialTheme.typography.bodySmall,

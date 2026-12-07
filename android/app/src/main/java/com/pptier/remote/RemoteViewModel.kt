@@ -261,8 +261,13 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
                 val device = finder.device(laptop.address) ?: continue
                 val l = BleLink(app, device, linkListener(laptop))
                 link = l
-                if (l.open(hello())) return@launch
-                link = null
+                val opened = System.currentTimeMillis()
+                if (l.open(hello())) {
+                    // Connected is not enough: the laptop must answer the hello.
+                    delay(5000)
+                    if (link === l && l.lastHeard > opened) return@launch
+                }
+                if (link === l) link = null
                 l.close()
                 // The laptop may have a new Bluetooth address: look for it by name again.
                 if (attempt == 4) finder.start()

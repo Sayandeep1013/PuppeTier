@@ -94,6 +94,10 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
         if (withTimeoutOrNull(12_000) { linked.await() } != true) return false
         val g = gatt ?: return false
+        // Android remembers a device's service layout. When PPTier restarts on the laptop the layout changes,
+        // and writes would go to slots that no longer exist. Forget it and look again every time.
+        runCatching { BluetoothGatt::class.java.getMethod("refresh").invoke(g) }
+        kotlinx.coroutines.delay(150)
         if (op { g.discoverServices() }.first != BluetoothGatt.GATT_SUCCESS) return false
         op { g.requestMtu(517) } // bigger chunks: faster slide pictures. Fine if refused.
         val infoChar = g.getService(SERVICE)?.getCharacteristic(INFO) ?: return false

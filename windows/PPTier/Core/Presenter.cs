@@ -193,7 +193,7 @@ public sealed class Presenter
             f["canStart"] = target;
             f["slide"] = 0;
             f["total"] = 0;
-            f["title"] = Foreground.Title ?? "";
+            f["title"] = ""; // never window titles: they can be anything the presenter has open
             f["onScreen"] = Foreground.App ?? "";
             f["step"] = 0;
             f["steps"] = 0;
@@ -201,7 +201,7 @@ public sealed class Presenter
             f["notes"] = "";
             f["blank"] = keysBlank;
             f["thumbs"] = false;
-            f["keys"] = new Dictionary<string, object?> { ["app"] = Foreground.App, ["window"] = Foreground.Title };
+            f["keys"] = new Dictionary<string, object?> { ["app"] = Foreground.App };
             slidesKey = "keys";
         }
 
