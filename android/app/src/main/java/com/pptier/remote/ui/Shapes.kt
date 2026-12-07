@@ -73,15 +73,22 @@ class MorphShape(private val morph: Morph, private val progress: Float) : Shape 
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val cubics = morph.asCubics(progress)
         if (cubics.isEmpty()) return Outline.Rectangle(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+        // Fit the real curve, not just its anchor points: a cookie's bulges reach past its anchors, and fitting the
+        // anchors made the shape overflow its box and get sliced off by straight edges. Scale evenly and centre it.
         var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
         for (c in cubics) {
-            minX = minOf(minX, c.anchor0X, c.anchor1X); maxX = maxOf(maxX, c.anchor0X, c.anchor1X)
-            minY = minOf(minY, c.anchor0Y, c.anchor1Y); maxY = maxOf(maxY, c.anchor0Y, c.anchor1Y)
+            for (i in 0..8) {
+                val t = i / 8f; val u = 1 - t
+                val px = u * u * u * c.anchor0X + 3 * u * u * t * c.control0X + 3 * u * t * t * c.control1X + t * t * t * c.anchor1X
+                val py = u * u * u * c.anchor0Y + 3 * u * u * t * c.control0Y + 3 * u * t * t * c.control1Y + t * t * t * c.anchor1Y
+                minX = minOf(minX, px); maxX = maxOf(maxX, px); minY = minOf(minY, py); maxY = maxOf(maxY, py)
+            }
         }
-        val sx = size.width / (maxX - minX).coerceAtLeast(0.0001f)
-        val sy = size.height / (maxY - minY).coerceAtLeast(0.0001f)
-        fun x(v: Float) = (v - minX) * sx
-        fun y(v: Float) = (v - minY) * sy
+        val scale = minOf(size.width / (maxX - minX).coerceAtLeast(0.0001f), size.height / (maxY - minY).coerceAtLeast(0.0001f))
+        val dx = (size.width - (maxX - minX) * scale) / 2
+        val dy = (size.height - (maxY - minY) * scale) / 2
+        fun x(v: Float) = (v - minX) * scale + dx
+        fun y(v: Float) = (v - minY) * scale + dy
         val path = Path()
         path.moveTo(x(cubics[0].anchor0X), y(cubics[0].anchor0Y))
         for (c in cubics) path.cubicTo(x(c.control0X), y(c.control0Y), x(c.control1X), y(c.control1Y), x(c.anchor1X), y(c.anchor1Y))
