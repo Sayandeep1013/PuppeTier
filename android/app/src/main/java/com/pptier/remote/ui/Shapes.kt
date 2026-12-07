@@ -127,6 +127,10 @@ fun MorphingBadge(
 fun IdleMorphingBlob(size: Dp, color: Color, modifier: Modifier = Modifier, content: @Composable () -> Unit = {}) =
     HeroShape(size = size, color = color, modifier = modifier, searching = true, content = content)
 
+/** A fixed expressive shape (no morphing) for badges and icons. */
+@Composable
+fun rememberPolygonShape(polygon: RoundedPolygon): Shape = remember(polygon) { MorphShape(Morph(polygon, polygon), 0f) }
+
 /** White or near-black, whichever reads better on [background]. */
 fun contentColorOn(background: Color): Color = if (background.luminance() > 0.55f) Color(0xFF1B1B1F) else Color.White
 

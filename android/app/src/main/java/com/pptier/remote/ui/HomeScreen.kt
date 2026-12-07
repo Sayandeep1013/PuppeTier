@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -52,6 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -176,7 +180,7 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
                         }
                     }
                 }
-                HowToCard()
+                if (ui.nearby.isEmpty()) HowToCard(friendly.color)
                 Card(
                     onClick = vm::openKeyboard,
                     shape = RoundedCornerShape(24.dp),
@@ -250,20 +254,25 @@ private fun LinkCard(state: LinkState, phoneName: String, onCancel: () -> Unit) 
 @Composable
 private fun LaptopCard(laptop: NearbyLaptop, busy: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val accent = hexColor(laptop.color) ?: colors.secondaryContainer
-    ElevatedCard(onClick = onClick, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
+    val accent = hexColor(laptop.color) ?: colors.primary
+    val shape = rememberPolygonShape(MaterialShapes.Cookie9Sided)
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.14f).compositeOver(colors.surfaceContainerLow)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(
-                Modifier
-                    .size(52.dp)
-                    .clip(MorphShape(remember { androidx.graphics.shapes.Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie9Sided) }, 0f))
-                    .background(accent),
-                contentAlignment = Alignment.Center,
-            ) {
+            Box(Modifier.size(56.dp).clip(shape).background(accent), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_laptop), null, tint = contentColorOn(accent))
             }
             Column(Modifier.weight(1f)) {
-                Text(laptop.label, style = MaterialTheme.typography.titleLarge, color = if (laptop.name != null) colors.onSurface else colors.onSurfaceVariant)
+                Text(
+                    laptop.name ?: laptop.label,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = if (laptop.name != null) colors.onSurface else colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     when {
                         busy -> "Connecting…"
@@ -273,25 +282,41 @@ private fun LaptopCard(laptop: NearbyLaptop, busy: Boolean, onClick: () -> Unit)
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                 )
             }
-            if (busy) LoadingIndicator(Modifier.size(36.dp))
+            if (busy) LoadingIndicator(Modifier.size(36.dp), color = accent)
+            else Box(Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_next), null, tint = colors.onSurface, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+/** First time here: three short steps, numbered in this phone's colour. */
+@Composable
+private fun HowToCard(accent: Color) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Don't see your laptop?", style = MaterialTheme.typography.titleMedium)
+            Step(1, "Get PuppeTier for Windows on the laptop", "Double-click it. It shows a name like “Orange Guava”.", accent)
+            Step(2, "Turn Bluetooth on, on both", "No pairing and no Wi-Fi needed.", accent)
+            Step(3, "Tap the laptop's name here", "The first time, click Allow on the laptop.", accent)
         }
     }
 }
 
 @Composable
-private fun HowToCard() {
-    val colors = MaterialTheme.colorScheme
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Don't see your laptop?", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Open PuppeTier on the laptop and make sure its Bluetooth is on. It shows up here by itself: no pairing, no Wi-Fi.",
-                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-            )
+private fun Step(number: Int, title: String, body: String, accent: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(30.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+            Text("$number", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black), color = contentColorOn(accent))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

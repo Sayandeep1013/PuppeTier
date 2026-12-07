@@ -215,7 +215,7 @@ public sealed class Presenter
                 : state.Ended ? "The slideshow has ended"
                 : "";
             f["canStart"] = state.HasPresentation && (!state.InShow || state.Ended);
-            f["slide"] = slide;
+            f["slide"] = Math.Max(0, slide - 1); // the phone counts slides from 0
             f["total"] = state.Total;
             f["title"] = title;
             f["onScreen"] = title;

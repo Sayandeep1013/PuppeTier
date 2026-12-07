@@ -70,6 +70,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -266,14 +267,15 @@ private fun InfoPane(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (view.sources.deckAvailable) SourceSwitch(view.source) { vm.send("source", mapOf("source" to it)) }
+            else if (view.sources.canPick) ControlPicker(view) { vm.send("source", mapOf("source" to it)) }
             AnimatedVisibility(!view.ready, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 NotReadyCard(view) { vm.send("start") }
             }
             if (view.isKeys) {
                 if (view.ready) KeysCard(view, vm)
             } else {
-                SlideHeader(view, thumb)
-                NextUpCard(view)
+                NowCard(view, thumb)
+                NextUpCard(view, thumb)
             }
             AnimatedVisibility(view.poll != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 view.poll?.let { PollCard(it, offset) }
@@ -290,20 +292,28 @@ private fun InfoPane(
     }
 }
 
-/** PowerPoint isn't open on the laptop: the phone's buttons become presentation keys for the app in front. */
+/** No deck is driven: the phone's buttons press presentation keys in the app in front on the laptop. */
 @Composable
 private fun KeysCard(view: RemoteView, vm: RemoteViewModel) {
     val colors = MaterialTheme.colorScheme
     Card(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(32.dp),
         colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer),
     ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("CONTROLLING", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp))
-            Text(view.keysApp ?: "The app in front", style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(
+                    Modifier.size(56.dp).clip(rememberPolygonShape(MaterialShapes.Cookie9Sided)).background(colors.secondary),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(painterResource(R.drawable.ic_keyboard), null, tint = colors.onSecondary, modifier = Modifier.size(28.dp)) }
+                Column(Modifier.weight(1f)) {
+                    Text("BUTTONS PRESS KEYS IN", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp))
+                    Text(view.keysApp ?: "the app in front", style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             Text(
-                "Works with Google Slides, PDFs, Canva and more. Open PowerPoint on the laptop for slide pictures and notes.",
-                style = MaterialTheme.typography.bodySmall,
+                "Works with Google Slides, Canva, PDFs and more. For slide pictures and notes, open your deck in PowerPoint or LibreOffice Impress.",
+                style = MaterialTheme.typography.bodyMedium,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { vm.send("start") }) {
@@ -311,7 +321,49 @@ private fun KeysCard(view: RemoteView, vm: RemoteViewModel) {
                     Spacer(Modifier.width(6.dp))
                     Text("Start")
                 }
-                OutlinedButton(onClick = { vm.send("stop") }) { Text("End") }
+                OutlinedButton(onClick = { vm.send("stop") }) {
+                    Icon(painterResource(R.drawable.ic_stop), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("End")
+                }
+            }
+        }
+    }
+}
+
+private fun shortApp(app: String) = if (app.startsWith("LibreOffice")) "Impress" else app
+
+/** A deck is open on the laptop: choose between driving it, or pressing keys in the app in front. */
+@Composable
+private fun ControlPicker(view: RemoteView, onSelect: (String) -> Unit) {
+    val slides = view.source == "ppt"
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "BUTTONS CONTROL",
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+            ToggleButton(
+                checked = slides,
+                onCheckedChange = { onSelect("slides") },
+                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+            ) {
+                Icon(painterResource(R.drawable.ic_slides), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(shortApp(view.sources.slidesApp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            ToggleButton(
+                checked = !slides,
+                onCheckedChange = { onSelect("keys") },
+                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+            ) {
+                Icon(painterResource(R.drawable.ic_keyboard), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(view.sources.frontApp?.let { "Keys · $it" } ?: "Keys", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -343,7 +395,14 @@ private fun NotReadyCard(view: RemoteView, onStart: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
     ) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            LoadingIndicator(Modifier.size(48.dp), color = colors.onTertiaryContainer)
+            if (view.canStart) {
+                Box(
+                    Modifier.size(52.dp).clip(rememberPolygonShape(MaterialShapes.Clover4Leaf)).background(colors.tertiary),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(painterResource(R.drawable.ic_slides), null, tint = colors.onTertiary, modifier = Modifier.size(26.dp)) }
+            } else {
+                LoadingIndicator(Modifier.size(48.dp), color = colors.onTertiaryContainer)
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(view.hint.ifBlank { "Getting ready…" }, style = MaterialTheme.typography.titleMedium)
                 if (view.canStart) {
@@ -358,60 +417,121 @@ private fun NotReadyCard(view: RemoteView, onStart: () -> Unit) {
     }
 }
 
+private data class Thumb(val loading: Boolean, val image: ImageBitmap?)
+
 @Composable
-private fun SlideHeader(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?) {
+private fun rememberThumb(view: RemoteView, index: Int, load: suspend (Int) -> ImageBitmap?): Thumb {
+    val t by produceState(Thumb(true, null), view.slidesKey, index, view.thumbs) {
+        value = if (!view.thumbs || index < 0 || index >= view.total) Thumb(false, null) else Thumb(false, load(index))
+    }
+    return t
+}
+
+/** A slide picture (or its title while there's no picture), with the slide number in a corner. */
+@Composable
+private fun SlidePicture(thumb: Thumb, title: String, number: Int?, corner: Dp, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                AnimatedContent(
-                    targetState = view.slide,
-                    transitionSpec = {
-                        val up = targetState > initialState
-                        (slideInVertically(motion.defaultSpatialSpec()) { if (up) it else -it } + fadeIn(motion.defaultEffectsSpec())) togetherWith
-                            (slideOutVertically(motion.defaultSpatialSpec()) { if (up) -it else it } + fadeOut(motion.fastEffectsSpec())) using
-                            SizeTransform(clip = false)
-                    },
-                    label = "counter",
-                ) { n ->
-                    Text("${n + 1}", style = MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp), color = colors.primary)
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(corner)).background(colors.surfaceContainerHighest)) {
+        AnimatedContent(
+            targetState = thumb,
+            transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
+            label = "picture",
+        ) { t ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                when {
+                    t.image != null -> Image(t.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    t.loading -> LoadingIndicator(Modifier.size(32.dp))
+                    else -> Text(
+                        title, style = MaterialTheme.typography.labelLarge, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(10.dp),
+                    )
                 }
+            }
+        }
+        if (number != null) {
+            Box(
+                Modifier.align(Alignment.TopStart).padding(6.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+            ) { Text("$number", color = Color.White, style = MaterialTheme.typography.labelSmall) }
+        }
+    }
+}
+
+/** What the audience sees right now: the slide, where you are in the deck, and its title. */
+@Composable
+private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    Card(shape = RoundedCornerShape(32.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (view.isPowerPoint && view.deckName.isNotBlank()) {
                 Text(
-                    " / ${view.total}",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 10.dp),
+                    "${shortApp(view.app).uppercase()} · ${view.deckName}",
+                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.1.sp),
+                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (view.thumbs) {
+                    SlidePicture(rememberThumb(view, view.slide, thumb), view.title, null, 20.dp, Modifier.weight(1.35f))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("SLIDE", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp), color = colors.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        AnimatedContent(
+                            targetState = view.slide,
+                            transitionSpec = {
+                                val up = targetState > initialState
+                                (slideInVertically(motion.defaultSpatialSpec()) { if (up) it else -it } + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                                    (slideOutVertically(motion.defaultSpatialSpec()) { if (up) -it else it } + fadeOut(motion.fastEffectsSpec())) using
+                                    SizeTransform(clip = false)
+                            },
+                            label = "counter",
+                        ) { n ->
+                            Text("${n + 1}", style = MaterialTheme.typography.displayLarge.copy(fontSize = 60.sp, fontWeight = FontWeight.Black), color = colors.primary)
+                        }
+                        Text(
+                            " / ${view.total}",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
+                }
             }
             AnimatedContent(
                 targetState = view.title,
                 transitionSpec = { (fadeIn(motion.defaultEffectsSpec()) + slideInHorizontally { it / 4 }) togetherWith fadeOut(motion.fastEffectsSpec()) },
                 label = "title",
             ) { t ->
-                Text(t, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(t, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-        }
-        if (view.thumbs) {
-            val img by produceState<ImageBitmap?>(null, view.slidesKey, view.slide) { value = thumb(view.slide) }
-            AnimatedContent(targetState = img, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "thumb") { bmp ->
-                Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHighest)) {
-                    if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
+            if (view.total > 1) {
+                val progress by animateFloatAsState((view.slide + 1) / view.total.toFloat(), motion.defaultSpatialSpec(), label = "deck")
+                LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
             }
         }
     }
 }
 
 @Composable
-private fun NextUpCard(view: RemoteView) {
+private fun NextUpCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?) {
+    if (view.nextLabel.isBlank()) return
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
+    // The next press moves to a new slide (rather than playing an animation on this one).
+    val nextSlide = view.slide + 1
+    val showsSlide = view.thumbs && view.step >= view.steps && nextSlide < view.total
     Card(
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer),
     ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp).animateContentSize(motion.defaultSpatialSpec())) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (showsSlide) {
+            SlidePicture(rememberThumb(view, nextSlide, thumb), view.slides.getOrNull(nextSlide)?.title.orEmpty(), nextSlide + 1, 14.dp, Modifier.width(104.dp))
+        }
+        Column(Modifier.weight(1f).animateContentSize(motion.defaultSpatialSpec())) {
             Text("NEXT PRESS SHOWS", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp, fontWeight = FontWeight.Black))
             Spacer(Modifier.height(4.dp))
             AnimatedContent(
@@ -421,7 +541,7 @@ private fun NextUpCard(view: RemoteView) {
                         (slideOutHorizontally(motion.fastSpatialSpec()) { -it / 3 } + fadeOut(motion.fastEffectsSpec()))
                 },
                 label = "next",
-            ) { Text(it, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            ) { Text(it.substringAfter(": ", it).takeIf { showsSlide } ?: it, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             if (view.steps > 0) {
                 Spacer(Modifier.height(14.dp))
                 val progress by animateFloatAsState(view.step / view.steps.toFloat(), motion.defaultSpatialSpec(), label = "steps")
@@ -430,6 +550,7 @@ private fun NextUpCard(view: RemoteView) {
                 val what = if (view.isPowerPoint) "animations" else "reveals"
                 Text("${view.step} of ${view.steps} $what on this slide", style = MaterialTheme.typography.labelMedium)
             }
+        }
         }
     }
 }

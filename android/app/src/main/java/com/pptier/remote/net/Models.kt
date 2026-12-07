@@ -20,7 +20,16 @@ data class Sources(
     val pptAvailable: Boolean,
     val pptRunning: Boolean,
     val pptName: String?,
-)
+    /** PuppeTier for Windows: a presentation is open in PowerPoint or LibreOffice Impress. */
+    val slidesOpen: Boolean = false,
+    /** "PowerPoint" or "LibreOffice Impress". */
+    val slidesApp: String = "PowerPoint",
+    /** The app in front on the laptop (where keys would go). */
+    val frontApp: String? = null,
+) {
+    /** Both make sense: drive the open deck, or press keys in the app in front. */
+    val canPick get() = !deckAvailable && slidesOpen
+}
 
 /** Everything the laptop says is happening right now. Sent on every change. */
 data class RemoteView(
@@ -47,6 +56,12 @@ data class RemoteView(
     val host: String,
     /** "keys" mode: the app in front on the laptop that receives the presentation keys. */
     val keysApp: String?,
+    /** The slides program being driven ("PowerPoint", "LibreOffice Impress"). */
+    val app: String = "PowerPoint",
+    /** The open presentation's file name. */
+    val deckName: String = "",
+    /** What the presenter pinned from the phone: "auto", "slides" or "keys". */
+    val pin: String = "auto",
 ) {
     val isPowerPoint get() = source == "ppt"
     val isKeys get() = source == "keys"
@@ -103,9 +118,15 @@ data class RemoteView(
                     pptAvailable = ppt?.optBoolean("available") ?: false,
                     pptRunning = ppt?.optBoolean("running") ?: false,
                     pptName = ppt?.let { if (it.isNull("name")) null else it.optString("name") },
+                    slidesOpen = ppt?.optBoolean("open") ?: false,
+                    slidesApp = ppt?.optString("app")?.ifBlank { null } ?: "PowerPoint",
+                    frontApp = src?.optJSONObject("keys")?.let { k -> if (k.isNull("app")) null else k.optString("app") },
                 ),
                 host = o.optString("host"),
                 keysApp = o.optJSONObject("keys")?.let { k -> if (k.isNull("app")) null else k.optString("app") },
+                app = o.optString("app").ifBlank { "PowerPoint" },
+                deckName = o.optString("deckName"),
+                pin = o.optString("pin").ifBlank { "auto" },
             )
         }
     }
