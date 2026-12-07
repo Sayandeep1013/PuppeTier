@@ -16,6 +16,9 @@ public sealed class ForegroundTracker
     public string? Process { get; private set; }
     public bool IsPowerPoint => string.Equals(Process, "POWERPNT", StringComparison.OrdinalIgnoreCase);
 
+    private static readonly string[] Browsers = { "chrome", "msedge", "firefox", "zen", "brave", "opera", "vivaldi", "arc", "librewolf", "waterfox", "iexplore" };
+    public bool IsBrowser => Process != null && Array.Exists(Browsers, b => string.Equals(b, Process, StringComparison.OrdinalIgnoreCase));
+
     private readonly ConcurrentDictionary<uint, (string process, string app)> names = new();
     private static readonly string[] ShellClasses = { "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "NotifyIconOverflowWindow", "XamlExplorerHostIslandWindow" };
 

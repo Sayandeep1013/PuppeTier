@@ -58,6 +58,10 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
     private var skipping = false
     private var slides: JSONArray? = null
 
+    /** When the laptop last said anything. It pings every 3 s, so long silence means PPTier quit or went out of range. */
+    @Volatile var lastHeard = 0L
+        private set
+
     /** What the laptop says about itself: {"name":"Blue Kiwi","color":"#3BA7F5","pc":"REIN"}. */
     var info: JSONObject? = null
         private set
@@ -73,6 +77,7 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
 
     /** Connects, subscribes to updates and introduces this phone. */
     suspend fun open(hello: JSONObject): Boolean {
+        lastHeard = System.currentTimeMillis()
         if (!connectAndDiscover()) { close(); return false }
         val g = gatt ?: return false
         val service = g.getService(SERVICE) ?: run { close(); return false }
@@ -169,7 +174,7 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
     }
 
     private fun onJson(text: String) {
-        Log.d(TAG, "json ${text.take(120)}")
+        lastHeard = System.currentTimeMillis()
         val o = runCatching { JSONObject(text) }.getOrNull() ?: return
         when (o.optString("t")) {
             "auth" -> listener?.onAuth(o.optString("state"), o.optString("laptop"), o.optString("color").ifBlank { null })
@@ -183,6 +188,7 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
     }
 
     private fun onPicture(b: ByteArray) {
+        lastHeard = System.currentTimeMillis()
         if (b.size < 3) return
         val index = ((b[0].toInt() and 0xFF) shl 8) or (b[1].toInt() and 0xFF)
         val keyLen = b[2].toInt() and 0xFF

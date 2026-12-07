@@ -67,7 +67,7 @@ public sealed class BleServer
     {
         while (true)
         {
-            try { await CheckAsync(); }
+            try { await CheckAsync(); await HeartbeatAsync(); }
             catch (Exception e) { Log.Write("check failed: " + e); SetStatus("Bluetooth problem: " + e.Message, false); }
             await Task.Delay(3000);
         }
@@ -306,6 +306,12 @@ public sealed class BleServer
     }
 
     // ---------------------------------------------------------------- talking to phones
+
+    /** "Still here" every few seconds: Windows keeps the Bluetooth link up even if PPTier quits, so silence is the phone's only clue. */
+    private async Task HeartbeatAsync()
+    {
+        foreach (var p in phones.Values.Where(p => p.Authed).ToList()) await SendJsonAsync(p, new { t = "ping" });
+    }
 
     private Task SendAuthAsync(Phone phone, string state) =>
         SendJsonAsync(phone, new { t = "auth", state, laptop = settings.Name, color = settings.Color, pc = Environment.MachineName });

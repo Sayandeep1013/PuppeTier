@@ -192,6 +192,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
             val name = laptopName.ifBlank { laptop.label }
             when (state) {
                 "ok" -> {
+                    watch(laptop)
                     prefs.lastPc = name
                     autoConnect = true
                     finder.stop()
@@ -216,6 +217,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         }
 
         override fun onClosed() {
+            if (link == null) return
             link = null
             if (_ui.value.screen == Screen.Remote) {
                 // Out of range or the laptop slept: keep trying quietly while the presenter carries on.
@@ -223,6 +225,28 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
                 reconnect(laptop)
             } else {
                 _ui.update { it.copy(link = LinkState.Failed("${laptop.label} closed the connection.")) }
+            }
+        }
+    }
+
+    /** Notices a laptop that went quiet (PPTier quit, laptop asleep) even when Bluetooth itself still looks connected. */
+    private var watchdog: Job? = null
+
+    private fun watch(laptop: NearbyLaptop) {
+        val l = link ?: return
+        watchdog?.cancel()
+        watchdog = viewModelScope.launch {
+            while (isActive && link === l) {
+                delay(2000)
+                if (link === l && System.currentTimeMillis() - l.lastHeard > 9000) {
+                    link = null
+                    l.close()
+                    if (_ui.value.screen == Screen.Remote) {
+                        _ui.update { it.copy(online = false) }
+                        reconnect(laptop)
+                    }
+                    return@launch
+                }
             }
         }
     }

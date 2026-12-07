@@ -115,6 +115,9 @@ public sealed class Presenter
     private string? Keys(string cmd, int? slide)
     {
         if (Foreground.Target == IntPtr.Zero) return "Click on your slides on the laptop once, then try again.";
+        // In a browser F5 reloads the page (and loses the presenter's place) instead of starting a show.
+        if (cmd is "start" or "startHere" && Foreground.IsBrowser)
+            return $"In {Foreground.App}, start the slideshow on the laptop once. Then Next and Back work from here.";
         Foreground.FocusTarget();
         switch (cmd)
         {
