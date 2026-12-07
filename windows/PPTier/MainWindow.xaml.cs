@@ -27,8 +27,11 @@ public partial class MainWindow : FluentWindow
         {
             Wpf.Ui.Appearance.ApplicationThemeManager.ApplySystemTheme();
             Wpf.Ui.Appearance.SystemThemeWatcher.Watch(this);
-            // Buttons and switches in the laptop's own colour, so the window matches its name.
-            Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(color, Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme());
+            // Buttons and switches in the laptop's own colour, so the window matches its name. WPF-UI re-applies the
+            // Windows accent while it sets the theme up, so ours goes on once that's settled, and after every theme change.
+            void Accent() => Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(color, Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme());
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(Accent));
+            Wpf.Ui.Appearance.ApplicationThemeManager.Changed += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(Accent));
         };
 
         color = (Color)ColorConverter.ConvertFromString(app.Settings.Color);

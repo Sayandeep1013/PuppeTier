@@ -654,8 +654,9 @@ private fun PressButtons(nextSignal: Int, backSignal: Int, vm: RemoteViewModel, 
 @Composable
 internal fun PressButton(label: String, icon: Int, primary: Boolean, signal: Int, onPress: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    val container = if (primary) colors.primary else colors.secondaryContainer
-    val content = if (primary) colors.onPrimary else colors.onSecondaryContainer
+    // NEXT is the hero; BACK stays calm and neutral.
+    val container = if (primary) colors.primary else colors.surfaceContainerHighest
+    val content = if (primary) colors.onPrimary else colors.onSurface
     val currentOnPress by rememberUpdatedState(onPress)
     var held by remember { mutableStateOf(false) }
     val corner by animateDpAsState(if (held) 22.dp else 48.dp, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "corner")
