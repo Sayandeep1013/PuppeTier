@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PPTier"
+rootProject.name = "PuppeTier"
 include(":app")

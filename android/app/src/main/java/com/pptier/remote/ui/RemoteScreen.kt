@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,28 +55,30 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -99,9 +103,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -118,13 +127,16 @@ import kotlin.math.ceil
 private val PollColors = listOf(Color(0xFFE5293C), Color(0xFF3240E6), Color(0xFFF2B51D), Color(0xFF2FB34A))
 private val Letters = listOf("A", "B", "C", "D", "E", "F")
 
+/** An action that needs a "yes" first, because the audience would see it. */
+private data class Ask(val title: String, val body: String, val confirm: String, val icon: Int, val action: () -> Unit)
+
 @Composable
 fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues) {
     val view = ui.view
     val colors = MaterialTheme.colorScheme
     val hostView = LocalView.current
 
-    // Every press (screen or volume key) bumps a counter that drives the button animations.
+    // Every press (screen or volume key) bumps a counter that drives the button animations, with a tap you can feel.
     var nextSignal by remember { mutableIntStateOf(0) }
     var backSignal by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
@@ -137,6 +149,8 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
     }
 
     var picked by remember { mutableStateOf<Int?>(null) }
+    var ask by remember { mutableStateOf<Ask?>(null) }
+    var about by remember { mutableStateOf(false) }
     LaunchedEffect(view?.slidesKey) { picked = null }
     BackHandler(enabled = picked != null) { picked = null }
 
@@ -146,74 +160,156 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
     )
 
     Box(Modifier.fillMaxSize().background(background)) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxSize()
-                .padding(contentPadding)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(contentPadding)) {
             if (view == null) {
-                Waiting(ui.laptop?.name ?: "laptop", hexColor(ui.laptopColor) ?: MaterialTheme.colorScheme.primary)
-            } else {
-                val wide = maxWidth > maxHeight && maxWidth >= 600.dp
-                val thumbLoader: suspend (Int) -> ImageBitmap? = { i -> vm.thumb(i, view.slidesKey) }
-                val onTile: (Int) -> Unit = { i ->
-                    if (picked == i) { vm.goTo(i); picked = null } else picked = i
-                }
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TopBar(ui, view, vm)
-                    if (wide) {
-                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            PressButtons(nextSignal, backSignal, vm, Modifier.weight(0.9f).fillMaxHeight())
-                            InfoPane(view, ui.clockOffset, picked, thumbLoader, vm, onClosePreview = { picked = null }, Modifier.weight(1.1f).fillMaxHeight())
-                        }
-                    } else {
-                        InfoPane(view, ui.clockOffset, picked, thumbLoader, vm, onClosePreview = { picked = null }, Modifier.weight(1f).fillMaxWidth())
-                        PressButtons(nextSignal, backSignal, vm, Modifier.fillMaxWidth().height(this@BoxWithConstraints.maxHeight * 0.36f))
+                Waiting(ui.laptop?.name ?: "the laptop", hexColor(ui.laptopColor) ?: colors.primary, onCancel = vm::switchLaptop)
+                return@BoxWithConstraints
+            }
+            val wide = maxWidth > maxHeight && maxWidth >= 560.dp
+            val thumbLoader: suspend (Int) -> ImageBitmap? = { i -> vm.thumb(i, view.slidesKey) }
+            val onTile: (Int) -> Unit = { i -> if (picked == i) { vm.goTo(i); picked = null } else picked = i }
+            val top: @Composable () -> Unit = {
+                TopBar(ui, view, vm, onAsk = { ask = it }, onAbout = { about = true })
+            }
+            val info: @Composable (Modifier) -> Unit = { m ->
+                InfoPane(view, ui.clockOffset, picked, thumbLoader, vm, onClosePreview = { picked = null }, m)
+            }
+            val strip: @Composable () -> Unit = { if (view.slides.isNotEmpty()) SlideStrip(view, picked, thumbLoader, onTile) }
+            val dim = !ui.online
+
+            if (wide) {
+                // Landscape: the buttons fill the left half, everything else is on the right.
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = Space.Edge, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Space.Edge),
+                ) {
+                    PressButtons(nextSignal, backSignal, vm, dim, Modifier.weight(0.85f).fillMaxHeight())
+                    Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        top()
+                        ReconnectingBanner(ui)
+                        info(Modifier.weight(1f).fillMaxWidth())
+                        strip()
                     }
-                    if (view.slides.isNotEmpty()) SlideStrip(view, picked, thumbLoader, onTile)
+                }
+            } else {
+                // Portrait: info on top, NEXT and BACK under the thumb at the bottom.
+                // With no slide pictures to show (keys mode), NEXT and BACK take the room instead of leaving it empty.
+                val rich = view.slides.isNotEmpty()
+                val buttonsHeight by animateDpAsState(
+                    if (rich) (maxHeight * 0.34f).coerceIn(176.dp, 320.dp) else (maxHeight * 0.58f).coerceIn(240.dp, 560.dp),
+                    MaterialTheme.motionScheme.defaultSpatialSpec(), label = "buttons",
+                )
+                Column(Modifier.fillMaxSize().padding(horizontal = Space.Edge).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    top()
+                    ReconnectingBanner(ui)
+                    info(Modifier.weight(1f).fillMaxWidth())
+                    strip()
+                    PressButtons(nextSignal, backSignal, vm, dim, Modifier.fillMaxWidth().height(buttonsHeight))
                 }
             }
         }
     }
+
+    ask?.let { a -> ConfirmDialog(a.title, a.body, a.confirm, a.icon, onConfirm = a.action, onDismiss = { ask = null }) }
+    if (about) AboutSheet(vm, live = view?.ready == true, onDismiss = { about = false })
 }
 
 // ---------------------------------------------------------------- top bar
 
 @Composable
-private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel) {
+private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel, onAsk: (Ask) -> Unit, onAbout: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val live = view.ready
+    val laptop = ui.laptop?.name ?: view.host
+    val status = when {
+        !ui.online -> "Reconnecting…"
+        view.blank -> "Screen is blank"
+        view.isKeys && view.ready -> "Keys go to ${view.keysApp ?: "the laptop"}"
+        view.ready -> "Live on the big screen"
+        else -> "Not showing yet"
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         StatusDot(ui.online && view.ready)
-        Column(Modifier.weight(1f)) {
-            Text(ui.laptop?.name ?: view.host, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f).padding(start = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+            Text(laptop, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             AnimatedContent(
-                targetState = when { !ui.online -> "Reconnecting…"; view.blank -> "Screen is blank"; view.isKeys && view.ready -> "Keys go to ${view.keysApp ?: "the laptop"}"; view.ready -> "Live on the big screen"; else -> "Not showing yet" },
+                targetState = status,
                 transitionSpec = { (fadeIn() + slideInVertically { it / 2 }) togetherWith (fadeOut() + slideOutVertically { -it / 2 }) },
                 label = "status",
-            ) { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant) }
+            ) { Text(it, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         TalkTimer(view.startedAt, ui.clockOffset)
-        FilledTonalIconToggleButton(checked = view.blank, onCheckedChange = { vm.send("blank") }) {
-            Icon(painterResource(R.drawable.ic_blank), contentDescription = "Blank the screen")
+        FilledIconToggleButton(
+            checked = view.blank,
+            onCheckedChange = { vm.send("blank") },
+            enabled = view.ready,
+            shapes = IconButtonDefaults.toggleableShapes(),
+            colors = IconButtonDefaults.filledIconToggleButtonColors(
+                checkedContainerColor = colors.secondary, checkedContentColor = colors.onSecondary,
+            ),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_blank),
+                contentDescription = if (view.blank) "Show the slides again" else "Blank the big screen",
+            )
         }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), contentDescription = "More") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(20.dp)) {
-                DropdownMenuItem(text = { Text("Restart the timer") }, onClick = { menu = false; vm.send("timer") })
-                DropdownMenuItem(text = { Text("Back to the first slide") }, onClick = { menu = false; vm.send("reset") })
-                if ((view.isPowerPoint && view.ready) || view.isKeys) {
-                    DropdownMenuItem(text = { Text("End the slideshow") }, onClick = { menu = false; vm.send("stop") })
+            IconButton(onClick = { menu = true }, shapes = IconButtonDefaults.shapes()) {
+                Icon(painterResource(R.drawable.ic_more), contentDescription = "More options")
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
+                MenuItem("Restart the timer", R.drawable.ic_replay, enabled = view.startedAt != null, onClick = { menu = false; vm.send("timer") })
+                if (!view.isKeys && view.total > 1) {
+                    MenuItem("Back to the first slide", R.drawable.ic_first_page, onClick = {
+                        menu = false
+                        if (live) onAsk(Ask("Back to slide 1?", "Everyone watching jumps back to the first slide.", "Go to slide 1", R.drawable.ic_first_page) { vm.send("reset") })
+                        else vm.send("reset")
+                    })
                 }
-                DropdownMenuItem(
-                    text = { Text("Volume buttons = Next/Back") },
-                    trailingIcon = { Switch(checked = ui.volumeKeys, onCheckedChange = null) },
+                if (live) {
+                    MenuItem("End the slideshow", R.drawable.ic_stop, onClick = {
+                        menu = false
+                        onAsk(Ask("End the slideshow?", "The big screen goes back to the laptop's desktop.", "End slideshow", R.drawable.ic_stop) { vm.send("stop") })
+                    })
+                }
+                MenuItem(
+                    "Volume buttons = Next/Back", R.drawable.ic_volume,
+                    trailing = { Switch(checked = ui.volumeKeys, onCheckedChange = null) },
                     onClick = { vm.setVolumeKeys(!ui.volumeKeys) },
                 )
                 HorizontalDivider()
-                DropdownMenuItem(text = { Text("Switch laptop") }, onClick = { menu = false; vm.switchLaptop() })
-                DropdownMenuItem(text = { Text("Use as a Bluetooth keyboard") }, onClick = { menu = false; vm.openKeyboard() })
+                MenuItem("Switch laptop", R.drawable.ic_swap, onClick = {
+                    menu = false
+                    if (live) onAsk(Ask("Leave $laptop?", "The slideshow keeps running on the laptop, but this phone stops controlling it.", "Switch laptop", R.drawable.ic_swap, vm::switchLaptop))
+                    else vm.switchLaptop()
+                })
+                MenuItem("Use as a Bluetooth keyboard", R.drawable.ic_bluetooth, onClick = {
+                    menu = false
+                    if (live) onAsk(Ask("Switch to keyboard mode?", "This phone stops controlling $laptop through PuppeTier.", "Switch", R.drawable.ic_bluetooth, vm::openKeyboard))
+                    else vm.openKeyboard()
+                })
+                MenuItem("About and updates", R.drawable.ic_info, onClick = { menu = false; onAbout() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReconnectingBanner(ui: UiState) {
+    val colors = MaterialTheme.colorScheme
+    AnimatedVisibility(!ui.online, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        Surface(shape = MaterialTheme.shapes.large, color = colors.errorContainer, contentColor = colors.onErrorContainer, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Gap)) {
+                LoadingIndicator(Modifier.size(28.dp), color = colors.onErrorContainer)
+                Text(
+                    "Reconnecting to ${ui.laptop?.name ?: "the laptop"}. Keep the phone close; presses work again in a moment.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
         }
     }
@@ -222,16 +318,16 @@ private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel) {
 @Composable
 internal fun StatusDot(ok: Boolean) {
     val colors = MaterialTheme.colorScheme
-    val color by animateColorAsState(if (ok) Color(0xFF2FB34A) else colors.error, label = "dot")
+    val color by animateColorAsState(if (ok) Color(0xFF2FB34A) else colors.outline, label = "dot")
     val pulse = remember { Animatable(1f) }
     LaunchedEffect(ok) {
         while (true) {
             pulse.animateTo(1.6f, spring(dampingRatio = 0.9f, stiffness = 60f))
             pulse.snapTo(1f)
-            delay(if (ok) 1800 else 600)
+            delay(if (ok) 1800 else 900)
         }
     }
-    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.size(12.dp).graphicsLayer { scaleX = pulse.value; scaleY = pulse.value; alpha = (1.6f - pulse.value) / 0.6f }.background(color.copy(alpha = 0.35f), CircleShape))
         Box(Modifier.size(12.dp).background(color, CircleShape))
     }
@@ -244,7 +340,19 @@ internal fun TalkTimer(startedAt: Long?, offset: Long) {
     val total = if (startedAt == null) 0L else ((now + offset - startedAt) / 1000).coerceAtLeast(0)
     val h = total / 3600; val m = (total % 3600) / 60; val s = total % 60
     val text = if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-    Text(text, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black), color = MaterialTheme.colorScheme.secondary)
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = if (startedAt == null) colors.surfaceContainerHigh else colors.secondaryContainer,
+        contentColor = if (startedAt == null) colors.onSurfaceVariant else colors.onSecondaryContainer,
+        modifier = Modifier.semantics { contentDescription = "Talk time ${m + h * 60} minutes $s seconds" },
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
 }
 
 // ---------------------------------------------------------------- info
@@ -261,15 +369,16 @@ private fun InfoPane(
 ) {
     var lastPicked by remember { mutableIntStateOf(0) }
     if (picked != null) lastPicked = picked
+    val scroll = rememberScrollState()
     Box(modifier) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().fadingEdges(scroll).verticalScroll(scroll).padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.Gap),
         ) {
             if (view.sources.deckAvailable) SourceSwitch(view.source) { vm.send("source", mapOf("source" to it)) }
             // While a deck is presenting, the picker would only push your notes down: it comes back when the show ends.
             else if (view.sources.canPick && !(view.isPowerPoint && view.ready)) ControlPicker(view) { vm.send("source", mapOf("source" to it)) }
-            // A deck that's open but not presenting gets its Start button inside the Now card, to save room.
+            // A deck that's open but not presenting gets its Start button inside the Now card.
             val inlineStart = view.isPowerPoint && view.canStart
             AnimatedVisibility(!view.ready && !inlineStart, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 NotReadyCard(view) { vm.send("start") }
@@ -277,7 +386,7 @@ private fun InfoPane(
             if (view.isKeys) {
                 if (view.ready) KeysCard(view, vm)
             } else {
-                NowCard(view, thumb) { vm.send("start") }
+                NowCard(view, thumb, onStart = { vm.send("start") }, onStartHere = { vm.send("startHere") })
                 NextUpCard(view, thumb)
             }
             AnimatedVisibility(view.poll != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -300,15 +409,14 @@ private fun InfoPane(
 private fun KeysCard(view: RemoteView, vm: RemoteViewModel) {
     val colors = MaterialTheme.colorScheme
     Card(
-        shape = RoundedCornerShape(32.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer),
     ) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(
-                    Modifier.size(56.dp).clip(rememberPolygonShape(MaterialShapes.Cookie9Sided)).background(colors.secondary),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(painterResource(R.drawable.ic_keyboard), null, tint = colors.onSecondary, modifier = Modifier.size(28.dp)) }
+        CardColumn {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                ShapeBadge(MaterialShapes.Cookie9Sided, colors.secondary, 56.dp) {
+                    Icon(painterResource(R.drawable.ic_keyboard), null, Modifier.size(28.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     Text("BUTTONS PRESS KEYS IN", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp))
                     Text(view.keysApp ?: "the app in front", style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -318,16 +426,16 @@ private fun KeysCard(view: RemoteView, vm: RemoteViewModel) {
                 "Works with Google Slides, Canva, PDFs and more. For slide pictures and notes, open your deck in PowerPoint or LibreOffice Impress.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.send("start") }) {
-                    Icon(painterResource(R.drawable.ic_play), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Start")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.send("start") }, shapes = ButtonDefaults.shapes()) {
+                    Icon(painterResource(R.drawable.ic_play), null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("Start (F5)")
                 }
-                OutlinedButton(onClick = { vm.send("stop") }) {
-                    Icon(painterResource(R.drawable.ic_stop), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("End")
+                OutlinedButton(onClick = { vm.send("stop") }, shapes = ButtonDefaults.shapes()) {
+                    Icon(painterResource(R.drawable.ic_stop), null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("End (Esc)")
                 }
             }
         }
@@ -340,28 +448,26 @@ private fun shortApp(app: String) = if (app.startsWith("LibreOffice")) "Impress"
 @Composable
 private fun ControlPicker(view: RemoteView, onSelect: (String) -> Unit) {
     val slides = view.source == "ppt"
-    Column {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-            ToggleButton(
-                checked = slides,
-                onCheckedChange = { onSelect("slides") },
-                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-            ) {
-                Icon(painterResource(R.drawable.ic_slides), null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(shortApp(view.sources.slidesApp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            ToggleButton(
-                checked = !slides,
-                onCheckedChange = { onSelect("keys") },
-                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-            ) {
-                Icon(painterResource(R.drawable.ic_keyboard), null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(view.sources.frontApp?.let { "Keys · $it" } ?: "Keys", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        ToggleButton(
+            checked = slides,
+            onCheckedChange = { if (!slides) onSelect("slides") },
+            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = slides },
+        ) {
+            Icon(painterResource(R.drawable.ic_slides), null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(shortApp(view.sources.slidesApp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        ToggleButton(
+            checked = !slides,
+            onCheckedChange = { if (slides) onSelect("keys") },
+            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = !slides },
+        ) {
+            Icon(painterResource(R.drawable.ic_keyboard), null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(view.sources.frontApp?.let { "Keys · $it" } ?: "Keys", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -371,15 +477,15 @@ private fun SourceSwitch(source: String, onSelect: (String) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         ToggleButton(
             checked = source == "ppt",
-            onCheckedChange = { onSelect("ppt") },
+            onCheckedChange = { if (source != "ppt") onSelect("ppt") },
             shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-            modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = source == "ppt" },
         ) { Text("PowerPoint", maxLines = 1) }
         ToggleButton(
             checked = source == "deck",
-            onCheckedChange = { onSelect("deck") },
+            onCheckedChange = { if (source != "deck") onSelect("deck") },
             shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-            modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = source == "deck" },
         ) { Text("Interactive", maxLines = 1) }
     }
 }
@@ -388,26 +494,23 @@ private fun SourceSwitch(source: String, onSelect: (String) -> Unit) {
 private fun NotReadyCard(view: RemoteView, onStart: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Card(
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
     ) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (view.canStart) {
-                Box(
-                    Modifier.size(52.dp).clip(rememberPolygonShape(MaterialShapes.Cookie9Sided)).background(colors.tertiary),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(painterResource(R.drawable.ic_slides), null, tint = colors.onTertiary, modifier = Modifier.size(26.dp)) }
-            } else {
-                LoadingIndicator(Modifier.size(48.dp), color = colors.onTertiaryContainer)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(view.hint.ifBlank { "Getting ready…" }, style = MaterialTheme.typography.titleMedium)
+        CardColumn {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (view.canStart) {
-                    Button(onClick = onStart) {
-                        Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Start slideshow")
-                    }
+                    ShapeBadge(MaterialShapes.Cookie9Sided, colors.tertiary, 52.dp) { Icon(painterResource(R.drawable.ic_slides), null, Modifier.size(26.dp)) }
+                } else {
+                    LoadingIndicator(Modifier.size(52.dp), color = colors.onTertiaryContainer)
+                }
+                Text(view.hint.ifBlank { "Getting ready…" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            }
+            if (view.canStart) {
+                Button(onClick = onStart, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Icon(painterResource(R.drawable.ic_play), null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("Start slideshow")
                 }
             }
         }
@@ -437,7 +540,7 @@ private fun SlidePicture(thumb: Thumb, title: String, number: Int?, corner: Dp, 
         ) { t ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when {
-                    t.image != null -> Image(t.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    t.image != null -> Image(t.image, "Slide picture: $title", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     t.loading -> LoadingIndicator(Modifier.size(32.dp))
                     else -> Text(
                         title, style = MaterialTheme.typography.labelLarge, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -446,22 +549,24 @@ private fun SlidePicture(thumb: Thumb, title: String, number: Int?, corner: Dp, 
                 }
             }
         }
-        if (number != null) {
-            Box(
-                Modifier.align(Alignment.TopStart).padding(6.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-            ) { Text("$number", color = Color.White, style = MaterialTheme.typography.labelSmall) }
-        }
+        if (number != null) NumberTag(number, Modifier.align(Alignment.TopStart))
     }
+}
+
+@Composable
+private fun NumberTag(n: Int, modifier: Modifier) {
+    Box(
+        modifier.padding(6.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    ) { Text("$n", color = Color.White, style = MaterialTheme.typography.labelMedium) }
 }
 
 /** What the audience sees right now: the slide, where you are in the deck, and its title. */
 @Composable
-private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?, onStart: () -> Unit) {
+private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?, onStart: () -> Unit, onStartHere: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    Card(shape = RoundedCornerShape(32.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh)) {
+        CardColumn {
             if (view.isPowerPoint && view.deckName.isNotBlank()) {
                 Text(
                     "${shortApp(view.app).uppercase()} · ${view.deckName}",
@@ -471,9 +576,11 @@ private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?, onSt
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (view.thumbs) {
-                    SlidePicture(rememberThumb(view, view.slide, thumb), view.title, null, 20.dp, Modifier.weight(1.35f))
+                    SlidePicture(rememberThumb(view, view.slide, thumb), view.title, null, 16.dp, Modifier.weight(1.4f))
                 }
-                Column(Modifier.weight(1f)) {
+                Column(
+                    Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "Slide ${view.slide + 1} of ${view.total}" },
+                ) {
                     Text("SLIDE", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp), color = colors.onSurfaceVariant)
                     Row(verticalAlignment = Alignment.Bottom) {
                         AnimatedContent(
@@ -486,13 +593,14 @@ private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?, onSt
                             },
                             label = "counter",
                         ) { n ->
-                            Text("${n + 1}", style = MaterialTheme.typography.displayLarge.copy(fontSize = 60.sp, fontWeight = FontWeight.Black), color = colors.primary)
+                            Text("${n + 1}", style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Black), color = colors.primary, maxLines = 1)
                         }
                         Text(
                             " / ${view.total}",
                             style = MaterialTheme.typography.titleLarge,
                             color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 10.dp),
+                            maxLines = 1,
+                            modifier = Modifier.padding(bottom = 6.dp),
                         )
                     }
                 }
@@ -502,7 +610,7 @@ private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?, onSt
                 transitionSpec = { (fadeIn(motion.defaultEffectsSpec()) + slideInHorizontally { it / 4 }) togetherWith fadeOut(motion.fastEffectsSpec()) },
                 label = "title",
             ) { t ->
-                Text(t, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(t.ifBlank { "Slide ${view.slide + 1}" }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             AnimatedContent(
                 targetState = !view.ready && view.canStart,
@@ -510,12 +618,26 @@ private fun NowCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?, onSt
                 label = "startOrProgress",
             ) { waiting ->
                 if (waiting) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(view.hint.ifBlank { "Ready when you are" }, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        Button(onClick = onStart, modifier = Modifier.height(52.dp)) {
-                            Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Start slideshow", style = MaterialTheme.typography.titleSmall)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(view.hint.ifBlank { "Ready when you are." }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onStart,
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                                contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
+                            ) {
+                                Icon(painterResource(R.drawable.ic_play), null, Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MediumContainerHeight)))
+                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                Text("Start slideshow", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+                            }
+                            if (view.slide > 0) {
+                                OutlinedButton(
+                                    onClick = onStartHere,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                                ) { Text("From slide ${view.slide + 1}") }
+                            }
                         }
                     }
                 } else if (view.total > 1) {
@@ -536,33 +658,33 @@ private fun NextUpCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?) {
     val nextSlide = view.slide + 1
     val showsSlide = view.thumbs && view.step >= view.steps && nextSlide < view.total
     Card(
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer),
     ) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (showsSlide) {
-            SlidePicture(rememberThumb(view, nextSlide, thumb), view.slides.getOrNull(nextSlide)?.title.orEmpty(), nextSlide + 1, 14.dp, Modifier.width(104.dp))
-        }
-        Column(Modifier.weight(1f).animateContentSize(motion.defaultSpatialSpec())) {
-            Text("NEXT PRESS SHOWS", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp, fontWeight = FontWeight.Black))
-            Spacer(Modifier.height(4.dp))
-            AnimatedContent(
-                targetState = view.nextLabel,
-                transitionSpec = {
-                    (slideInHorizontally(motion.defaultSpatialSpec()) { it / 3 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
-                        (slideOutHorizontally(motion.fastSpatialSpec()) { -it / 3 } + fadeOut(motion.fastEffectsSpec()))
-                },
-                label = "next",
-            ) { Text(it.substringAfter(": ", it).takeIf { showsSlide } ?: it, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-            if (view.steps > 0) {
-                Spacer(Modifier.height(14.dp))
-                val progress by animateFloatAsState(view.step / view.steps.toFloat(), motion.defaultSpatialSpec(), label = "steps")
-                LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(6.dp))
-                val what = if (view.isPowerPoint) "animations" else "reveals"
-                Text("${view.step} of ${view.steps} $what on this slide", style = MaterialTheme.typography.labelMedium)
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (showsSlide) {
+                SlidePicture(rememberThumb(view, nextSlide, thumb), view.slides.getOrNull(nextSlide)?.title.orEmpty(), nextSlide + 1, 12.dp, Modifier.width(104.dp))
             }
-        }
+            Column(Modifier.weight(1f).animateContentSize(motion.defaultSpatialSpec())) {
+                Text("NEXT PRESS SHOWS", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp, fontWeight = FontWeight.Black))
+                Spacer(Modifier.height(4.dp))
+                AnimatedContent(
+                    targetState = view.nextLabel,
+                    transitionSpec = {
+                        (slideInHorizontally(motion.defaultSpatialSpec()) { it / 3 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                            (slideOutHorizontally(motion.fastSpatialSpec()) { -it / 3 } + fadeOut(motion.fastEffectsSpec()))
+                    },
+                    label = "next",
+                ) { Text(it.substringAfter(": ", it).takeIf { showsSlide } ?: it, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                if (view.steps > 0) {
+                    Spacer(Modifier.height(12.dp))
+                    val progress by animateFloatAsState(view.step / view.steps.toFloat(), motion.defaultSpatialSpec(), label = "steps")
+                    LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    val what = if (view.isPowerPoint) "animations" else "reveals"
+                    Text("${view.step} of ${view.steps} $what on this slide", style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
     }
 }
@@ -570,7 +692,7 @@ private fun NextUpCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?) {
 @Composable
 private fun PollCard(poll: PollInfo, offset: Long) {
     val colors = MaterialTheme.colorScheme
-    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh)) {
+    Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val phase = listOf("Question is up", "Answers are showing", "Voting now. Call out the letters!", "Answer revealed").getOrElse(poll.phase) { "" }
@@ -589,7 +711,7 @@ private fun PollCard(poll: PollInfo, offset: Long) {
                         .fillMaxWidth()
                         .graphicsLayer { scaleX = pop; scaleY = pop }
                         .alpha(if (poll.phase >= 1) dim else 0.5f)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(MaterialTheme.shapes.large)
                         .background(PollColors[i % 4].copy(alpha = 0.18f))
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -624,13 +746,18 @@ private fun NotesCard(notes: String) {
     var open by remember { mutableStateOf(true) }
     Card(
         onClick = { open = !open },
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+        modifier = Modifier.semantics { stateDescription = if (open) "Notes shown" else "Notes hidden" },
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
-            Text(if (open) "YOUR NOTES" else "YOUR NOTES · tap to show", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp), color = colors.primary)
+        Column(Modifier.fillMaxWidth().padding(Space.Card).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+            Text(
+                if (open) "YOUR NOTES · tap to hide" else "YOUR NOTES · tap to show",
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+                color = colors.primary,
+            )
             if (open) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(notes, style = MaterialTheme.typography.bodyLarge)
             }
         }
@@ -640,35 +767,37 @@ private fun NotesCard(notes: String) {
 // ---------------------------------------------------------------- buttons
 
 @Composable
-private fun PressButtons(nextSignal: Int, backSignal: Int, vm: RemoteViewModel, modifier: Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PressButton("NEXT", R.drawable.ic_next, primary = true, signal = nextSignal, onPress = { vm.send("next") }, Modifier.weight(2.2f).fillMaxWidth())
-        PressButton("BACK", R.drawable.ic_back, primary = false, signal = backSignal, onPress = { vm.send("back") }, Modifier.weight(1f).fillMaxWidth())
+private fun PressButtons(nextSignal: Int, backSignal: Int, vm: RemoteViewModel, dim: Boolean, modifier: Modifier) {
+    Column(modifier.alpha(if (dim) 0.55f else 1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PressButton("NEXT", "Next slide", R.drawable.ic_next, primary = true, signal = nextSignal, onPress = { vm.send("next") }, Modifier.weight(2f).fillMaxWidth())
+        PressButton("BACK", "Previous slide", R.drawable.ic_back, primary = false, signal = backSignal, onPress = { vm.send("back") }, Modifier.weight(1f).fillMaxWidth())
     }
 }
 
 /**
- * Fires the moment a finger lands (no waiting for release). While held its corners tighten;
- * on each press it bounces and its badge morphs into the next expressive shape.
+ * Fires the moment a finger lands (no waiting for release), because a presenter wants the slide to move *now*.
+ * While held its corners tighten like a Material expressive button; each press bounces it and morphs its badge
+ * into the next Material shape.
  */
 @Composable
-internal fun PressButton(label: String, icon: Int, primary: Boolean, signal: Int, onPress: () -> Unit, modifier: Modifier) {
+internal fun PressButton(label: String, description: String, icon: Int, primary: Boolean, signal: Int, onPress: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     // NEXT is the hero; BACK stays calm and neutral.
     val container = if (primary) colors.primary else colors.surfaceContainerHighest
     val content = if (primary) colors.onPrimary else colors.onSurface
     val currentOnPress by rememberUpdatedState(onPress)
     var held by remember { mutableStateOf(false) }
-    val corner by animateDpAsState(if (held) 22.dp else 48.dp, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "corner")
+    val corner by animateDpAsState(if (held) 20.dp else 44.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "corner")
     val bounce = remember { Animatable(1f) }
     LaunchedEffect(signal) {
         if (signal > 0) {
-            bounce.snapTo(0.94f)
-            bounce.animateTo(1f, spring(dampingRatio = 0.32f, stiffness = 420f))
+            bounce.snapTo(0.95f)
+            bounce.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 420f))
         }
     }
     BoxWithConstraints(
         modifier
+            .heightIn(min = 56.dp)
             .graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
             .clip(RoundedCornerShape(corner))
             .background(container)
@@ -680,18 +809,30 @@ internal fun PressButton(label: String, icon: Int, primary: Boolean, signal: Int
                     held = false
                 })
             }
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 role = Role.Button
-                onClick(label = label) { currentOnPress(); true }
+                contentDescription = description
+                onClick(label = description) { currentOnPress(); true }
             },
         contentAlignment = Alignment.Center,
     ) {
-        val badge: Dp = (minOf(maxWidth, maxHeight) * 0.46f).coerceIn(40.dp, 120.dp)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        val badge: Dp = (minOf(maxWidth * 0.3f, maxHeight * 0.62f)).coerceIn(36.dp, 112.dp)
+        Row(
+            Modifier.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+        ) {
             MorphingBadge(signal = signal, size = badge, color = content.copy(alpha = 0.16f)) {
                 Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(badge * 0.46f))
             }
-            Text(label, style = if (primary) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineLarge, color = content)
+            val style = if (primary) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineLarge
+            Text(
+                label,
+                style = style,
+                color = content,
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = style.fontSize),
+            )
         }
     }
 }
@@ -706,16 +847,18 @@ private fun SlideStrip(view: RemoteView, picked: Int?, thumb: suspend (Int) -> I
     }
     Column {
         Text(
-            "Tap a slide to preview · tap it again to show everyone",
+            if (picked == null) "Tap a slide to preview it · tap again to show everyone" else "Tap it again to show everyone",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp)) {
+        LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
             itemsIndexed(view.slides, key = { i, _ -> "${view.slidesKey}#$i" }) { i, s ->
                 SlideTile(
                     index = i, title = s.title, current = i == view.slide, picked = i == picked,
                     useThumb = view.thumbs, thumbKey = view.slidesKey, thumb = thumb,
-                    onClick = { onTap(i) }, modifier = Modifier.width(128.dp).animateItem(),
+                    onClick = { onTap(i) }, modifier = Modifier.width(116.dp).animateItem(),
                 )
             }
         }
@@ -736,19 +879,26 @@ private fun SlideTile(
     big: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val scale by animateFloatAsState(if (current || picked || big) 1f else 0.9f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), label = "scale")
     val borderColor by animateColorAsState(
         when { picked -> colors.tertiary; current -> colors.primary; else -> Color.Transparent }, label = "border",
     )
+    val corner = if (big) 20.dp else 12.dp
     val img by produceState<ImageBitmap?>(null, thumbKey, index, useThumb) { value = if (useThumb) thumb(index) else null }
     Box(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(if (big) 24.dp else 14.dp))
-            .border(BorderStroke(3.dp, borderColor), RoundedCornerShape(if (big) 24.dp else 14.dp))
+            .clip(RoundedCornerShape(corner))
+            .border(BorderStroke(3.dp, borderColor), RoundedCornerShape(corner))
             .background(if (current) colors.primaryContainer else colors.surfaceContainerHighest)
-            .clickable(onClick = onClick),
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (big) "Show everyone" else if (picked) "Show everyone" else "Preview",
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = "Slide ${index + 1}: $title" + if (current) ", on screen now" else ""
+                selected = current
+            },
     ) {
         if (img != null) {
             Image(img!!, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -762,9 +912,7 @@ private fun SlideTile(
                 modifier = Modifier.align(Alignment.Center).padding(horizontal = if (big) 20.dp else 8.dp),
             )
         }
-        Box(
-            Modifier.align(Alignment.TopStart).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-        ) { Text("${index + 1}", color = Color.White, style = MaterialTheme.typography.labelSmall) }
+        NumberTag(index + 1, Modifier.align(Alignment.TopStart))
     }
 }
 
@@ -774,28 +922,46 @@ private fun PreviewPanel(index: Int, view: RemoteView, thumb: suspend (Int) -> I
     val title = view.slides.getOrNull(index)?.title.orEmpty()
     Card(
         Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(32.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
     ) {
-        Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("PREVIEW · SLIDE ${index + 1} OF ${view.total}", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp), color = colors.tertiary)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(Space.Gap)) {
+            Text(
+                "PREVIEW · ONLY ON THIS PHONE · SLIDE ${index + 1} OF ${view.total}",
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.1.sp),
+                color = colors.tertiary,
+            )
             SlideTile(index, title, current = false, picked = true, useThumb = view.thumbs, thumbKey = view.slidesKey, thumb = thumb, onClick = onShow, modifier = Modifier.fillMaxWidth(), big = true)
             Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onShow, modifier = Modifier.weight(1f).height(56.dp)) { Text("Show everyone", style = MaterialTheme.typography.titleMedium) }
-                TextButton(onClick = onCancel) { Text("Cancel") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onShow,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
+                ) { Text("Show everyone", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight)) }
+                OutlinedButton(
+                    onClick = onCancel,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                ) { Text("Cancel") }
             }
         }
     }
 }
 
 @Composable
-private fun Waiting(name: String, color: Color) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Waiting(name: String, color: Color, onCancel: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(Space.Section),
+        verticalArrangement = Arrangement.spacedBy(Space.Section, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         HeroShape(size = 168.dp, color = color, searching = true) {
             Icon(painterResource(R.drawable.ic_laptop), null, Modifier.size(44.dp))
         }
-        Spacer(Modifier.height(24.dp))
         Text("Connecting to $name…", style = MaterialTheme.typography.headlineSmall)
+        OutlinedButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
     }
 }
