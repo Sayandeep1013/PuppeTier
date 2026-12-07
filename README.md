@@ -13,17 +13,43 @@
 
 It talks over **Bluetooth**, so there's **no Wi-Fi to share, no pairing and no cables**. Open both apps, tap your laptop's name, and you're presenting.
 
+### On the phone
+
 <table>
   <tr>
-    <td colspan="2" align="center"><img src="docs/images/android-remote-live.png" alt="Phone: presenting live with LibreOffice Impress"><br><sub><b>Present.</b> Big NEXT and BACK, the slide on the big screen, its number, the deck's progress and a talk timer.</sub></td>
+    <td width="25%" align="center"><img src="docs/images/android-home.png" alt="Phone: home screen, a laptop nearby"></td>
+    <td width="25%" align="center"><img src="docs/images/android-remote-ready.png" alt="Phone: deck open, ready to start"></td>
+    <td width="25%" align="center"><img src="docs/images/android-remote-live.png" alt="Phone: presenting live"></td>
+    <td width="25%" align="center"><img src="docs/images/android-update.png" alt="Phone: an update, ready to install"></td>
   </tr>
   <tr>
-    <td width="58%" align="center"><img src="docs/images/android-home.png" alt="Phone: home screen with a laptop nearby"><br><sub><b>Find your laptop.</b> Each phone and laptop has a friendly name and colour.</sub></td>
-    <td width="42%" align="center"><img src="docs/images/windows.png" alt="Laptop: PuppeTier for Windows"><br><sub><b>The laptop app.</b> Which phone is connected and what it controls.</sub></td>
+    <td align="center"><sub><b>Find your laptop.</b><br>Every phone and laptop gets a friendly name and colour.</sub></td>
+    <td align="center"><sub><b>Get ready.</b><br>Your deck, the first slide and one button to start.</sub></td>
+    <td align="center"><sub><b>Present.</b><br>Big NEXT and BACK, the slide on the big screen, what's next and a talk timer.</sub></td>
+    <td align="center"><sub><b>Stay up to date.</b><br>Updates download and install inside the app.</sub></td>
   </tr>
 </table>
 
-<sub>Real screenshots: a Nothing Phone controlling LibreOffice Impress on a Windows 11 laptop.</sub>
+### On the laptop
+
+<table>
+  <tr>
+    <td width="42%" align="center"><img src="docs/images/windows.png" alt="Laptop: PuppeTier for Windows, connected to a phone"></td>
+    <td width="58%">
+
+**PuppeTier for Windows** is one small app that waits in the tray.
+
+- Shows the laptop's name, so you know which one you're connecting to.
+- **Status:** Bluetooth, and what it's driving right now, e.g. *LibreOffice Impress · slide 2 of 6*.
+- **Phones:** every phone you allowed. **Forget** or **Unblock** any time.
+- **Start with Windows**, and **keep running** when you close the window.
+- **Updates** install themselves: signed, checked, restarted in seconds.
+
+    </td>
+  </tr>
+</table>
+
+<sub>Real screenshots: a Nothing Phone (Android 17) controlling LibreOffice Impress on a Windows 11 laptop.</sub>
 
 ## Download
 

@@ -24,7 +24,7 @@ Download both apps from **https://github.com/Sayandeep1013/PuppeTier/releases/la
 | # | Do this | ✅ Expect |
 |---|---|---|
 | A1 | Laptop: download `PuppeTier.exe`, put it on the Desktop and double-click it. If you see "Windows protected your PC", click **More info → Run anyway**. | A window opens with a two-word name (e.g. *Orange Guava*) and **Ready · phones nearby can see this laptop**. |
-| A2 | Phone: download and install `PuppeTier-Android.apk`. Allow *Install unknown apps* when asked. If **Play Protect** asks, tap **Scan app**. | The app installs. |
+| A2 | Phone: download and install `PuppeTier-Android.apk`. Allow *Install unknown apps* when asked. If **Play Protect** asks, tap **Scan app**, then **Install**. | The app installs. |
 | A3 | Open PuppeTier on the phone. Allow *Nearby devices*, and turn Bluetooth on if asked. | The phone shows its own name (e.g. *Green Radish*) with a slowly pulsing shape. |
 
 ## B. Connect (3 min)
