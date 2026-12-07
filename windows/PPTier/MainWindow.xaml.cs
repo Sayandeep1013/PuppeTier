@@ -1,86 +1,132 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 using PPTier.Core;
+using Wpf.Ui.Appearance;
+using Wpf.Ui.Controls;
 using Button = Wpf.Ui.Controls.Button;
-using ControlAppearance = Wpf.Ui.Controls.ControlAppearance;
-using FluentWindow = Wpf.Ui.Controls.FluentWindow;
+using TextBlock = Wpf.Ui.Controls.TextBlock;
 
 namespace PPTier;
 
 public partial class MainWindow : FluentWindow
 {
+    private static readonly Color Good = Color.FromRgb(0x2F, 0xB3, 0x4A), Waiting = Color.FromRgb(0xF2, 0xA0, 0x1D), Idle = Color.FromRgb(0x8A, 0x8A, 0x8A);
+
     private readonly App app;
     private readonly Color color;
     private Phone? asking;
     private int connectedCount;
+    private bool deciding;
+    private string phonesSignature = "";
+    private string? confirmingForget;
+    private readonly DispatcherTimer confirmTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private readonly DispatcherTimer noteTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private bool closingConfirmed;
 
     public MainWindow(App app)
     {
         this.app = app;
         InitializeComponent();
+        color = (Color)ColorConverter.ConvertFromString(app.Settings.Color);
+
+        bool watching = false;
         Loaded += (_, _) =>
         {
-            Wpf.Ui.Appearance.ApplicationThemeManager.ApplySystemTheme();
-            Wpf.Ui.Appearance.SystemThemeWatcher.Watch(this);
-            // Buttons and switches in the laptop's own colour, so the window matches its name. WPF-UI re-applies the
-            // Windows accent while it sets the theme up, so ours goes on once that's settled, and after every theme change.
-            void Accent() => Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(color, Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme());
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(Accent));
-            Wpf.Ui.Appearance.ApplicationThemeManager.Changed += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(Accent));
+            if (watching) return;
+            watching = true;
+            // Follow Windows light/dark, but keep our own accent: the laptop's colour.
+            ApplicationThemeManager.ApplySystemTheme(updateAccent: false);
+            SystemThemeWatcher.Watch(this, WindowBackdropType.Mica, updateAccents: false);
+            ApplyColors();
+            ApplicationThemeManager.Changed += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(ApplyColors));
         };
 
-        color = (Color)ColorConverter.ConvertFromString(app.Settings.Color);
         NameText.Text = app.Settings.Name;
-        NameText.Foreground = new SolidColorBrush(color);
         Step2Text.Text = $"Open it and tap “{app.Settings.Name}”";
-        var accent = new SolidColorBrush(color);
-        foreach (var badge in new[] { Step1, Step2, Step3, ApprovalBadge }) badge.Background = accent;
-        ApprovalCard.BorderBrush = accent;
-        var version = typeof(MainWindow).Assembly.GetName().Version;
-        FooterText.Text = $"Version {version?.ToString(3)} · Bluetooth, no Wi-Fi needed";
+        FooterText.Text = "Bluetooth only: no Wi-Fi, no account.";
+        ApplyColors();
         BuildHero();
 
         StartupToggle.IsChecked = Settings.StartsWithWindows;
-        StartupToggle.Checked += (_, _) => Settings.StartsWithWindows = true;
-        StartupToggle.Unchecked += (_, _) => Settings.StartsWithWindows = false;
+        StartupToggle.Checked += (_, _) => SetStartup(true);
+        StartupToggle.Unchecked += (_, _) => SetStartup(false);
         TrayToggle.IsChecked = app.Settings.KeepInTray;
         TrayToggle.Checked += (_, _) => { app.Settings.KeepInTray = true; app.Settings.Save(); };
         TrayToggle.Unchecked += (_, _) => { app.Settings.KeepInTray = false; app.Settings.Save(); };
 
+        confirmTimer.Tick += (_, _) => { confirmTimer.Stop(); confirmingForget = null; phonesSignature = ""; Refresh(); };
+        noteTimer.Tick += (_, _) => { noteTimer.Stop(); NoteBar.IsOpen = false; };
+
         app.Ble.Changed += () => Dispatcher.BeginInvoke(Refresh);
         app.Ble.ApprovalNeeded += _ => Dispatcher.BeginInvoke(Refresh);
         app.Presenter.Changed += _ => Dispatcher.BeginInvoke(Refresh);
+        app.Updater.Changed += () => Dispatcher.BeginInvoke(RefreshUpdates);
         Refresh();
+        RefreshUpdates();
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (app.Quitting) { base.OnClosing(e); return; }
         if (app.Settings.KeepInTray)
         {
             e.Cancel = true;
             app.HideToTray();
             return;
         }
+        if (!closingConfirmed)
+        {
+            // Closing without the tray means quitting: same question as the Quit button.
+            e.Cancel = true;
+            app.RequestQuit();
+            return;
+        }
         base.OnClosing(e);
-        app.Quit();
+    }
+
+    // ---------------------------------------------------------------- colours
+
+    /** The laptop's colour everywhere it belongs, readable in the current light/dark theme. */
+    private void ApplyColors()
+    {
+        Accent.Apply(color);
+        var fill = new SolidColorBrush(Accent.Fill(color));
+        var on = new SolidColorBrush(Accent.On(Accent.Fill(color)));
+        NameText.Foreground = new SolidColorBrush(Accent.Text(color));
+        foreach (var badge in new[] { Step1, Step2, Step3, ApprovalBadge }) badge.Background = fill;
+        foreach (var number in new[] { Step1Text, Step2Number, Step3Number }) number.Foreground = on;
+        ApprovalGlyph.Foreground = on;
+        ApprovalCard.BorderBrush = fill;
+        HeroGlyph.Foreground = new SolidColorBrush(Accent.On(color));
+        phonesSignature = "";  // rebuild the phone rows with the new colours
+        if (IsInitialized && app.Ble != null) Refresh();
     }
 
     // ---------------------------------------------------------------- state → screen
 
     private void Refresh()
     {
+        bool bluetoothReady = app.Ble.Ready;
         BluetoothText.Text = app.Ble.Status;
-        BluetoothDot.Fill = new SolidColorBrush(app.Ble.Ready ? Color.FromRgb(0x2F, 0xB3, 0x4A) : Color.FromRgb(0xF2, 0xA0, 0x1D));
+        BluetoothDot.Fill = new SolidColorBrush(bluetoothReady ? Good : Waiting);
         SlidesText.Text = app.Presenter.StatusText;
         var view = app.Presenter.Current?.Fields;
         bool slidesReady = view != null && view.TryGetValue("ready", out var r) && r is true;
-        SlidesDot.Fill = new SolidColorBrush(slidesReady ? Color.FromRgb(0x2F, 0xB3, 0x4A) : Color.FromRgb(0x8A, 0x8A, 0x8A));
-        Ripple.Visibility = Ripple2.Visibility = app.Ble.Ready ? Visibility.Visible : Visibility.Hidden;
+        bool keys = view != null && view.TryGetValue("source", out var s) && s as string == "keys";
+        SlidesDot.Fill = new SolidColorBrush(slidesReady ? Good : Idle);
+        SlidesIcon.Symbol = keys ? SymbolRegular.Keyboard24 : SymbolRegular.SlideMultiple24;
+        Ripple.Visibility = Ripple2.Visibility = bluetoothReady ? Visibility.Visible : Visibility.Hidden;
 
         var phones = app.Ble.Phones;
         asking = phones.FirstOrDefault(p => p.Pending);
@@ -88,10 +134,12 @@ public partial class MainWindow : FluentWindow
         {
             ApprovalTitle.Text = $"{asking.Name} wants to control your slides";
             ApprovalBody.Text = $"{(string.IsNullOrWhiteSpace(asking.Device) ? "A phone" : asking.Device)} nearby. Allow it if it's yours: it will be able to move your slides and see your notes.";
+            AllowButton.IsEnabled = BlockButton.IsEnabled = !deciding;
             if (ApprovalCard.Visibility != Visibility.Visible)
             {
                 ApprovalCard.Visibility = Visibility.Visible;
                 Pop(ApprovalCard);
+                Scroller.ScrollToTop();
             }
         }
         else
@@ -103,82 +151,359 @@ public partial class MainWindow : FluentWindow
         var live = phones.FirstOrDefault(p => p.Authed);
         (ReadyText.Text, ReadyDot.Fill) = connected switch
         {
-            _ when !app.Ble.Ready => ("Not visible to phones yet", (Brush)new SolidColorBrush(Color.FromRgb(0xF2, 0xA0, 0x1D))),
-            0 => ("Ready · phones nearby can see this laptop", new SolidColorBrush(Color.FromRgb(0x2F, 0xB3, 0x4A))),
-            1 => ($"Connected to {live!.Name}", new SolidColorBrush(Color.FromRgb(0x2F, 0xB3, 0x4A))),
-            _ => ($"{connected} phones connected", new SolidColorBrush(Color.FromRgb(0x2F, 0xB3, 0x4A))),
+            _ when !bluetoothReady => ("Not visible to phones yet", (Brush)new SolidColorBrush(Waiting)),
+            0 => ("Ready · phones nearby can see this laptop", new SolidColorBrush(Good)),
+            1 => ($"Connected to {live!.Name}", new SolidColorBrush(Good)),
+            _ => ($"{connected} phones connected", new SolidColorBrush(Good)),
         };
+        BluetoothIcon.Symbol = !bluetoothReady ? SymbolRegular.BluetoothDisabled24 : connected > 0 ? SymbolRegular.BluetoothConnected24 : SymbolRegular.Bluetooth24;
         // The how-to steps are for the first time; once a phone is allowed they only take up room.
-        var steps = app.Settings.Phones.Any(p => p.Allowed) ? Visibility.Collapsed : Visibility.Visible;
-        ConnectHeader.Visibility = StepsCard.Visibility = steps;
+        StepsSection.Visibility = app.Settings.Phones.Any(p => p.Allowed) ? Visibility.Collapsed : Visibility.Visible;
         if (connected > connectedCount) Celebrate();
         connectedCount = connected;
-        HeroGlyph.Text = connected > 0 ? "" : ""; // phone + laptop when linked, laptop alone otherwise
+        HeroGlyph.Symbol = connected > 0 ? SymbolRegular.PhoneLaptop24 : SymbolRegular.Laptop24;
 
         BuildPhones(phones);
     }
 
-    private void BuildPhones(System.Collections.Generic.IReadOnlyList<Phone> live)
+    // ---------------------------------------------------------------- phones
+
+    private sealed record Row(string Name, string Device, string Status, string? Id, bool Connected, bool Blocked, bool Remembered);
+
+    private void BuildPhones(IReadOnlyList<Phone> live)
     {
-        PhonesPanel.Children.Clear();
         var remembered = app.Settings.Phones.Where(p => p.Allowed || p.Blocked).ToList();
+        var known = remembered.Select(p => p.Id).ToHashSet();
         var ids = live.Where(p => p.Id != null).Select(p => p.Id!).ToHashSet();
-
-        foreach (var p in live) AddPhoneRow(p.Name, p.Device, p.Authed ? "Connected" : p.Pending ? "Waiting for you to allow it" : "Blocked", p.Id, p.Authed);
+        var rows = new List<Row>();
+        foreach (var p in live)
+        {
+            var record = remembered.FirstOrDefault(r => r.Id == p.Id);
+            string status = p.Authed ? "Connected" : p.Pending ? "Waiting for you to allow it" : "Blocked";
+            rows.Add(new Row(p.Name, p.Device, status, p.Id, p.Authed, record?.Blocked == true, p.Id != null && known.Contains(p.Id)));
+        }
         foreach (var r in remembered.Where(r => !ids.Contains(r.Id)))
-            AddPhoneRow(r.Name, r.Device, r.Allowed ? $"Allowed · last seen {r.LastSeen:d MMM, HH:mm}" : "Blocked", r.Id, false);
+            rows.Add(new Row(r.Name, r.Device, r.Allowed ? $"Allowed · last seen {r.LastSeen:d MMM, HH:mm}" : "Blocked", r.Id, false, r.Blocked, true));
 
-        if (PhonesPanel.Children.Count == 0)
-            PhonesPanel.Children.Add(new TextBlock { Text = "No phones yet. Open PuppeTier on your phone to connect.", Style = (Style)FindResource("Secondary") });
+        // Rebuild only when something changed, so hover, focus and a pending "Forget?" survive slide changes.
+        var signature = string.Join("|", rows.Select(r => $"{r.Id}:{r.Name}:{r.Device}:{r.Status}:{r.Blocked}:{r.Remembered}")) + "#" + confirmingForget;
+        if (signature == phonesSignature) return;
+        phonesSignature = signature;
+
+        bool hadFocus = PhonesPanel.IsKeyboardFocusWithin;
+        PhonesPanel.Children.Clear();
+        foreach (var row in rows) PhonesPanel.Children.Add(PhoneCard(row));
+        if (rows.Count == 0)
+        {
+            var empty = new Card { Style = (Style)FindResource("RowCard") };
+            empty.Content = new TextBlock
+            {
+                Text = "No phones yet. Open PuppeTier on your phone and tap this laptop's name.",
+                FontTypography = FontTypography.Body, TextWrapping = TextWrapping.Wrap,
+                Foreground = (Brush)FindResource("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center,
+            };
+            PhonesPanel.Children.Add(empty);
+        }
+        // Keep keyboard users in the list after it's rebuilt (e.g. on the Cancel button of "Forget?").
+        if (hadFocus)
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+                PhonesPanel.Children.OfType<Card>().SelectMany(c => FindButtons(c)).FirstOrDefault()?.Focus()));
     }
 
-    private void AddPhoneRow(string name, string device, string status, string? id, bool live)
+    private Card PhoneCard(Row row)
     {
-        var grid = new Grid { Margin = new Thickness(0, PhonesPanel.Children.Count == 0 ? 0 : 12, 0, 0) };
+        var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var hex = FriendlyName.ColorOf(name);
-        var dot = new Border
+        var hex = FriendlyName.ColorOf(row.Name);
+        var phoneColor = hex != null ? (Color)ColorConverter.ConvertFromString(hex) : Idle;
+        var badge = new Grid { Width = 32, Height = 32, Margin = new Thickness(0, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
+        badge.Children.Add(new Ellipse { Fill = new SolidColorBrush(row.Blocked ? Idle : phoneColor) });
+        badge.Children.Add(new SymbolIcon
         {
-            Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Margin = new Thickness(0, 0, 14, 0),
-            Background = new SolidColorBrush(hex != null ? (Color)ColorConverter.ConvertFromString(hex) : Colors.Gray),
-            Child = new TextBlock
+            Symbol = row.Blocked ? SymbolRegular.PhoneDismiss24 : SymbolRegular.Phone24, Filled = true, FontSize = 16,
+            Foreground = new SolidColorBrush(Accent.On(row.Blocked ? Idle : phoneColor)),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        });
+        if (row.Connected)
+            badge.Children.Add(new Ellipse
             {
-                Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16,
-                Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            },
-        };
-        grid.Children.Add(dot);
+                Width = 12, Height = 12, Fill = new SolidColorBrush(Good), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                Stroke = (Brush)FindResource("CardBackgroundFillColorDefaultBrush"), StrokeThickness = 2, Margin = new Thickness(0, 0, -2, -2),
+            });
+        grid.Children.Add(badge);
 
+        bool confirming = row.Id != null && row.Id == confirmingForget;
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(new TextBlock { Text = name, Style = (Style)FindResource("Primary"), FontWeight = FontWeights.SemiBold });
-        text.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(device) ? status : $"{device} · {status}", Style = (Style)FindResource("Secondary") });
+        text.Children.Add(new TextBlock { Text = row.Name, Style = (Style)FindResource("RowTitle") });
+        string caption = confirming
+            ? row.Blocked ? $"Unblock {row.Name}? It will be able to ask again." : $"Forget {row.Name}? It will have to ask again{(row.Connected ? " and is disconnected now" : "")}."
+            : string.IsNullOrWhiteSpace(row.Device) ? row.Status : $"{row.Device} · {row.Status}";
+        text.Children.Add(new TextBlock { Text = caption, Style = (Style)FindResource("RowCaption") });
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
 
-        if (id != null)
+        // Only phones PuppeTier remembers can be forgotten; one that's still asking is answered in the card above.
+        if (row.Id != null && row.Remembered)
         {
-            var forget = new Button { Content = "Forget", Appearance = ControlAppearance.Transparent, VerticalAlignment = VerticalAlignment.Center };
-            forget.Click += async (_, _) => await app.Ble.ForgetAsync(id);
-            Grid.SetColumn(forget, 2);
-            grid.Children.Add(forget);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            string verb = row.Blocked ? "Unblock" : "Forget";
+            if (confirming)
+            {
+                var cancel = new Button { Content = "Cancel", Margin = new Thickness(0, 0, 8, 0) };
+                cancel.Click += (_, _) => { confirmTimer.Stop(); confirmingForget = null; Refresh(); };
+                var yes = new Button { Content = verb, Appearance = row.Blocked ? ControlAppearance.Primary : ControlAppearance.Danger };
+                AutomationProperties.SetName(yes, $"{verb} {row.Name} now");
+                string id = row.Id, name = row.Name;
+                yes.Click += async (_, _) =>
+                {
+                    confirmTimer.Stop();
+                    confirmingForget = null;
+                    yes.IsEnabled = cancel.IsEnabled = false;
+                    await app.Ble.ForgetAsync(id);
+                    ShowNote(row.Blocked ? $"{name} is unblocked" : $"Forgot {name}",
+                        row.Blocked ? "It can ask to connect again." : "If it tries to connect again, you'll be asked to allow it.", InfoBarSeverity.Informational);
+                    Refresh();
+                };
+                actions.Children.Add(cancel);
+                actions.Children.Add(yes);
+            }
+            else
+            {
+                var ask = new Button { Content = verb };
+                AutomationProperties.SetName(ask, $"{verb} {row.Name}");
+                string id = row.Id;
+                ask.Click += (_, _) => { confirmingForget = id; confirmTimer.Stop(); confirmTimer.Start(); Refresh(); };
+                actions.Children.Add(ask);
+            }
+            Grid.SetColumn(actions, 2);
+            grid.Children.Add(actions);
         }
-        PhonesPanel.Children.Add(grid);
+
+        return new Card { Style = (Style)FindResource("RowCard"), Content = grid };
     }
 
-    private async void Allow_Click(object sender, RoutedEventArgs e)
+    private static IEnumerable<Button> FindButtons(DependencyObject root)
     {
-        if (asking != null) await app.Ble.DecideAsync(asking, true);
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Button b) yield return b;
+            foreach (var inner in FindButtons(child)) yield return inner;
+        }
     }
 
-    private async void Block_Click(object sender, RoutedEventArgs e)
+    private async void Allow_Click(object sender, RoutedEventArgs e) => await Decide(true);
+
+    private async void Block_Click(object sender, RoutedEventArgs e) => await Decide(false);
+
+    private async Task Decide(bool allow)
     {
-        if (asking != null) await app.Ble.DecideAsync(asking, false);
+        var phone = asking;
+        if (phone == null || deciding) return;
+        deciding = true;
+        AllowButton.IsEnabled = BlockButton.IsEnabled = false;
+        try
+        {
+            await app.Ble.DecideAsync(phone, allow);
+            if (allow) ShowNote($"{phone.Name} is connected", "It can now control your slides. Next time it connects by itself.", InfoBarSeverity.Success);
+            else ShowNote($"{phone.Name} is blocked", "It can't connect. To change your mind, choose Unblock under Phones.", InfoBarSeverity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("decide failed: " + ex);
+            ShowNote("That didn't work", "Ask the phone to connect again.", InfoBarSeverity.Error);
+        }
+        finally
+        {
+            deciding = false;
+            Refresh();
+        }
     }
 
-    private void Quit_Click(object sender, RoutedEventArgs e) => app.Quit();
+    private void SetStartup(bool on)
+    {
+        try { Settings.StartsWithWindows = on; }
+        catch (Exception e)
+        {
+            Log.Write("start with Windows failed: " + e.Message);
+            ShowNote("Couldn't change that", "Windows didn't let PuppeTier change its start-up setting.", InfoBarSeverity.Error);
+            StartupToggle.IsChecked = Settings.StartsWithWindows;
+        }
+    }
+
+    /** A click anywhere on a settings card flips its switch (the switch handles clicks on itself). */
+    private void SettingCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource != sender) return;
+        var toggle = sender == StartupCard ? StartupToggle : TrayToggle;
+        toggle.IsChecked = toggle.IsChecked != true;
+        toggle.Focus();
+    }
+
+    private void Quit_Click(object sender, RoutedEventArgs e) => app.RequestQuit();
+
+    /** "Quit while Jade Peach is connected?" True when the user really wants to quit. */
+    public async Task<bool> ConfirmQuitAsync(IReadOnlyList<string> connected)
+    {
+        var who = connected.Count == 1 ? connected[0] : $"{connected.Count} phones";
+        var dialog = new ContentDialog(DialogHost)
+        {
+            Title = "Quit PuppeTier?",
+            Content = new TextBlock
+            {
+                Text = $"{who} {(connected.Count == 1 ? "is" : "are")} connected. After you quit, {(connected.Count == 1 ? "it" : "they")} can't control your slides until you open PuppeTier again.",
+                TextWrapping = TextWrapping.Wrap, FontTypography = FontTypography.Body,
+            },
+            PrimaryButtonText = "Quit",
+            PrimaryButtonAppearance = ControlAppearance.Danger,
+            CloseButtonText = app.Settings.KeepInTray ? "Keep running" : "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            DialogMaxWidth = 420,
+        };
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary) { closingConfirmed = true; return true; }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- notes
+
+    public void ShowNote(string title, string message, InfoBarSeverity severity)
+    {
+        NoteBar.Title = title;
+        NoteBar.Message = message;
+        NoteBar.Severity = severity;
+        NoteBar.IsOpen = true;
+        noteTimer.Stop();
+        if (severity != InfoBarSeverity.Error) noteTimer.Start();
+    }
+
+    public void ShowUpdated() => ShowNote($"Updated to version {Updater.CurrentText}", "PuppeTier restarted by itself. Your phones reconnect on their own.", InfoBarSeverity.Success);
+
+    // ---------------------------------------------------------------- updates
+
+    /** Scroll to the Updates card (from the tray's "Check for updates"). */
+    public void ShowUpdates() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+    {
+        UpdateCard.BringIntoView();
+        UpdateButton.Focus();
+    }));
+
+    private void RefreshUpdates()
+    {
+        var u = app.Updater;
+        string latest = u.Latest?.ToString(3) ?? "";
+        UpdateRing.Visibility = u.State is UpdateState.Checking or UpdateState.Installing ? Visibility.Visible : Visibility.Collapsed;
+        UpdateIcon.Visibility = UpdateRing.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        UpdateProgress.Visibility = u.State == UpdateState.Downloading ? Visibility.Visible : Visibility.Collapsed;
+        UpdateProgress.Value = u.Progress;
+        UpdateNotes.Text = u.Notes;
+        UpdateNotes.Visibility = u.State is UpdateState.Available or UpdateState.Downloading && u.Notes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSecondary.Visibility = Visibility.Collapsed;
+        UpdateButton.Visibility = Visibility.Visible;
+        UpdateButton.IsEnabled = true;
+        UpdateButton.Appearance = ControlAppearance.Secondary;
+        UpdateButton.Icon = null;
+        UpdateText.Text = u.Message;
+
+        switch (u.State)
+        {
+            case UpdateState.Idle:
+                UpdateIcon.Symbol = SymbolRegular.ArrowSync24;
+                UpdateTitle.Text = $"PuppeTier {Updater.CurrentText}";
+                UpdateButton.Content = "Check for updates";
+                break;
+            case UpdateState.Checking:
+                UpdateTitle.Text = $"PuppeTier {Updater.CurrentText}";
+                UpdateButton.Content = "Checking…";
+                UpdateButton.IsEnabled = false;
+                break;
+            case UpdateState.UpToDate:
+                UpdateIcon.Symbol = SymbolRegular.CheckmarkCircle24;
+                UpdateTitle.Text = $"PuppeTier {Updater.CurrentText}";
+                UpdateText.Text = u.Message + (u.LastChecked is { } when ? $" Checked at {when:HH:mm}." : "");
+                UpdateButton.Content = "Check again";
+                break;
+            case UpdateState.Available:
+                UpdateIcon.Symbol = SymbolRegular.ArrowCircleDown24;
+                UpdateTitle.Text = $"Version {latest} is available";
+                UpdateText.Text = Updater.CanInstall
+                    ? $"You have {Updater.CurrentText}. Installing takes a few seconds; PuppeTier restarts and your phones reconnect by themselves."
+                    : $"You have {Updater.CurrentText}. Updates are only available in signed releases, so get this one from the release page.";
+                if (Updater.CanInstall)
+                {
+                    UpdateButton.Content = "Install update";
+                    UpdateButton.Appearance = ControlAppearance.Primary;
+                    UpdateButton.Icon = new SymbolIcon { Symbol = SymbolRegular.ArrowDownload24 };
+                }
+                else
+                {
+                    UpdateButton.Content = "Open release page";
+                    UpdateButton.Icon = new SymbolIcon { Symbol = SymbolRegular.Open24 };
+                    UpdateButton.IsEnabled = u.ReleasePage != null;
+                }
+                break;
+            case UpdateState.Downloading:
+                UpdateIcon.Symbol = SymbolRegular.ArrowDownload24;
+                UpdateTitle.Text = $"Downloading version {latest}";
+                UpdateButton.Content = "Cancel";
+                break;
+            case UpdateState.Installing:
+                UpdateTitle.Text = $"Installing version {latest}";
+                UpdateButton.Visibility = Visibility.Collapsed;
+                break;
+            case UpdateState.Failed:
+                UpdateIcon.Symbol = SymbolRegular.ErrorCircle24;
+                UpdateTitle.Text = "The update didn't work";
+                UpdateButton.Content = "Try again";
+                if (u.ReleasePage != null)
+                {
+                    UpdateSecondary.Content = "Release page";
+                    UpdateSecondary.Visibility = Visibility.Visible;
+                }
+                break;
+        }
+        AutomationProperties.SetName(UpdateButton, UpdateButton.Content as string ?? "Updates");
+    }
+
+    private async void UpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        var u = app.Updater;
+        switch (u.State)
+        {
+            case UpdateState.Available when Updater.CanInstall:
+                await app.InstallUpdateAsync();
+                break;
+            case UpdateState.Available:
+                OpenReleasePage();
+                break;
+            case UpdateState.Downloading:
+                u.CancelDownload();
+                break;
+            case UpdateState.Failed when u.Latest != null && u.Latest > Updater.Current && Updater.CanInstall:
+                // The check worked, the install didn't: try the install again.
+                await u.CheckAsync();
+                if (u.State == UpdateState.Available) await app.InstallUpdateAsync();
+                break;
+            default:
+                await u.CheckAsync();
+                break;
+        }
+    }
+
+    private void UpdateSecondary_Click(object sender, RoutedEventArgs e) => OpenReleasePage();
+
+    private void OpenReleasePage()
+    {
+        var page = app.Updater.ReleasePage;
+        if (page == null || !page.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase)) return;
+        try { Process.Start(new ProcessStartInfo(page) { UseShellExecute = true }); }
+        catch (Exception ex) { Log.Write("open release page failed: " + ex.Message); }
+    }
+
+    // ---------------------------------------------------------------- snapshot (testing and support)
 
     /** Renders the window to %TEMP%\PuppeTier\window.png without needing it on screen. */
     public void SaveSnapshot()
@@ -190,8 +515,7 @@ public partial class MainWindow : FluentWindow
             var visual = new DrawingVisual();
             using (var dc = visual.RenderOpen())
             {
-                var dark = Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme() == Wpf.Ui.Appearance.ApplicationTheme.Dark;
-                dc.DrawRectangle(new SolidColorBrush(dark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3)), null, new Rect(0, 0, w, h));
+                dc.DrawRectangle(new SolidColorBrush(Accent.IsDark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3)), null, new Rect(0, 0, w, h));
                 dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, w, h));
             }
             var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
@@ -215,7 +539,7 @@ public partial class MainWindow : FluentWindow
         BackShape.Data = Cookie(12, 0.045);
         BackShape.Fill = new SolidColorBrush(Color.FromArgb(0x38, color.R, color.G, color.B));
         FrontShape.Data = Cookie(9, 0.065);
-        FrontShape.Fill = new LinearGradientBrush(Lighten(color, 0.18), color, new Point(0.2, 0), new Point(0.8, 1));
+        FrontShape.Fill = new LinearGradientBrush(Accent.Mix(color, Colors.White, 0.18), color, new Point(0.2, 0), new Point(0.8, 1));
         Ripple.Stroke = Ripple2.Stroke = new SolidColorBrush(Color.FromArgb(0x90, color.R, color.G, color.B));
         if (!Motion) return;
 
@@ -229,16 +553,20 @@ public partial class MainWindow : FluentWindow
         FrontBreath.BeginAnimation(ScaleTransform.ScaleXProperty, breathe);
         FrontBreath.BeginAnimation(ScaleTransform.ScaleYProperty, breathe);
 
-        // A ring that drifts outwards: "phones nearby can see me".
-        var grow = new DoubleAnimation(0.55, 1.0, TimeSpan.FromSeconds(2.8)) { RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-        RippleScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
-        RippleScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
-        Ripple.BeginAnimation(OpacityProperty, new DoubleAnimation(0.8, 0, TimeSpan.FromSeconds(2.8)) { RepeatBehavior = RepeatBehavior.Forever });
-        // A second ring, half a beat behind, so the signal reads as continuous.
-        var late = TimeSpan.FromSeconds(1.4);
-        RippleScale2.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.55, 1.0, TimeSpan.FromSeconds(2.8)) { BeginTime = late, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-        RippleScale2.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.55, 1.0, TimeSpan.FromSeconds(2.8)) { BeginTime = late, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-        Ripple2.BeginAnimation(OpacityProperty, new DoubleAnimation(0.8, 0, TimeSpan.FromSeconds(2.8)) { BeginTime = late, RepeatBehavior = RepeatBehavior.Forever });
+        // Rings that drift outwards, half a beat apart: "phones nearby can see me".
+        Ring(RippleScale, Ripple, TimeSpan.Zero);
+        Ring(RippleScale2, Ripple2, TimeSpan.FromSeconds(1.4));
+    }
+
+    private static void Ring(ScaleTransform scale, UIElement ring, TimeSpan delay)
+    {
+        var grow = new DoubleAnimation(0.55, 1.0, TimeSpan.FromSeconds(2.8))
+        {
+            BeginTime = delay, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+        ring.BeginAnimation(OpacityProperty, new DoubleAnimation(0.8, 0, TimeSpan.FromSeconds(2.8)) { BeginTime = delay, RepeatBehavior = RepeatBehavior.Forever });
     }
 
     /** A phone just connected: a springy little bounce. */
@@ -256,7 +584,7 @@ public partial class MainWindow : FluentWindow
         el.RenderTransformOrigin = new Point(0.5, 0.5);
         var scale = new ScaleTransform();
         el.RenderTransform = scale;
-        var a = new DoubleAnimation(0.92, 1, TimeSpan.FromMilliseconds(420)) { EasingFunction = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } };
+        var a = new DoubleAnimation(0.96, 1, TimeSpan.FromMilliseconds(360)) { EasingFunction = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } };
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, a);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, a);
         el.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
@@ -280,7 +608,4 @@ public partial class MainWindow : FluentWindow
         g.Freeze();
         return g;
     }
-
-    private static Color Lighten(Color c, double amount) => Color.FromRgb(
-        (byte)(c.R + (255 - c.R) * amount), (byte)(c.G + (255 - c.G) * amount), (byte)(c.B + (255 - c.B) * amount));
 }

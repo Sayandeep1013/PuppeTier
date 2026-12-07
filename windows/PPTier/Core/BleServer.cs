@@ -65,7 +65,7 @@ public sealed class BleServer
     /** Keeps the service up: starts it, and restarts it after Bluetooth is turned off and on. */
     public async Task RunAsync()
     {
-        while (true)
+        while (!stopped)
         {
             try { await CheckAsync(); await HeartbeatAsync(); }
             catch (Exception e) { Log.Write("check failed: " + e); SetStatus("Bluetooth problem: " + e.Message, false); }
@@ -76,6 +76,7 @@ public sealed class BleServer
     private async Task CheckAsync()
     {
         var adapter = await BluetoothAdapter.GetDefaultAsync();
+        if (stopped) return;
         if (adapter == null) { Teardown(); SetStatus("This laptop has no Bluetooth.", false); return; }
         if (!adapter.IsLowEnergySupported || !adapter.IsPeripheralRoleSupported)
         {
@@ -149,6 +150,16 @@ public sealed class BleServer
         p.StartAdvertising(Advertising);
         if (IsAdvertising(p.AdvertisementStatus)) SetStatus("Ready. Phones nearby can find this laptop.", true);
     }
+
+    /** PuppeTier is quitting or restarting for an update: stop advertising so phones notice straight away. */
+    public void Stop()
+    {
+        stopped = true;
+        try { provider?.StopAdvertising(); } catch (Exception e) { Log.Write("stop advertising failed: " + e.Message); }
+        provider = null;
+    }
+
+    private volatile bool stopped;
 
     /** Bluetooth went away: every phone is disconnected. The service itself is kept and re-advertised later. */
     private void Teardown()
