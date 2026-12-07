@@ -21,7 +21,10 @@ public enum UpdateState { Idle, Checking, UpToDate, Available, Downloading, Inst
  */
 public sealed class Updater
 {
-    private const string LatestUrl = "https://api.github.com/repos/Sayandeep1013/PuppeTier/releases/latest";
+    /** For testing the whole update on one PC, PUPPETIER_UPDATE_URL can point at a local copy of the release JSON. The signature check still applies. */
+    private static readonly string LatestUrl = Environment.GetEnvironmentVariable("PUPPETIER_UPDATE_URL") is { } test && test.StartsWith("http://127.0.0.1:", StringComparison.Ordinal)
+        ? test
+        : "https://api.github.com/repos/Sayandeep1013/PuppeTier/releases/latest";
     private const string AssetName = "PuppeTier.exe";
     private static readonly TimeSpan FirstCheck = TimeSpan.FromSeconds(10), Every = TimeSpan.FromHours(6);
 
