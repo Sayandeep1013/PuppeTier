@@ -3,6 +3,9 @@
 package com.pptier.remote.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
@@ -188,7 +191,10 @@ fun HeroShape(
                             rotationZ = turn
                             alpha = fadeIn * fadeOut * 0.7f * searchAlpha
                         }
-                        .border(1.5.dp, color, backShape)
+                        // Stroke the outline directly: Modifier.border clips its stroke on complex shapes, which broke the ring into arcs.
+                        .drawBehind {
+                            drawOutline(backShape.createOutline(size, layoutDirection, this), color, style = Stroke(1.5.dp.toPx()))
+                        }
                 )
             }
         }
