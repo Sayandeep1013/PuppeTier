@@ -370,31 +370,37 @@ public partial class MainWindow : FluentWindow
 
     // ---------------------------------------------------------------- notes
 
-    public void ShowNote(string title, string message, InfoBarSeverity severity)
+    /** Short news at the top. It fades after 8 seconds unless it's an error or `stay` is set; the X closes it. */
+    public void ShowNote(string title, string message, InfoBarSeverity severity, bool stay = false)
     {
         NoteBar.Title = title;
         NoteBar.Message = message;
         NoteBar.Severity = severity;
         NoteBar.IsOpen = true;
         noteTimer.Stop();
-        if (severity != InfoBarSeverity.Error) noteTimer.Start();
+        if (severity != InfoBarSeverity.Error && !stay) noteTimer.Start();
     }
 
-    public void ShowUpdated() => ShowNote($"Updated to version {Updater.CurrentText}", "PuppeTier restarted by itself. Your phones reconnect on their own.", InfoBarSeverity.Success);
+    /** After an update the window may open much later (from the tray), so this note stays until it's closed. */
+    public void ShowUpdated() => ShowNote($"Updated to version {Updater.CurrentText}", "PuppeTier restarted by itself. Your phones reconnect on their own.", InfoBarSeverity.Success, stay: true);
 
     // ---------------------------------------------------------------- updates
 
-    /** Scroll to the Updates card (from the tray's "Check for updates"). */
+    /** Scroll to the Updates card (from the tray's "Check for updates" or the banner at the top). */
     public void ShowUpdates() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
     {
         UpdateCard.BringIntoView();
-        UpdateButton.Focus();
+        if (UpdateButton.IsVisible && UpdateButton.IsEnabled) UpdateButton.Focus();
     }));
+
+    private void UpdateBanner_Click(object sender, RoutedEventArgs e) => ShowUpdates();
 
     private void RefreshUpdates()
     {
         var u = app.Updater;
         string latest = u.Latest?.ToString(3) ?? "";
+        UpdateBanner.Visibility = u.State is UpdateState.Available or UpdateState.Downloading ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBannerTitle.Text = u.State == UpdateState.Downloading ? $"Downloading version {latest}… {u.Progress:P0}" : $"Version {latest} is ready";
         UpdateRing.Visibility = u.State is UpdateState.Checking or UpdateState.Installing ? Visibility.Visible : Visibility.Collapsed;
         UpdateIcon.Visibility = UpdateRing.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         UpdateProgress.Visibility = u.State == UpdateState.Downloading ? Visibility.Visible : Visibility.Collapsed;

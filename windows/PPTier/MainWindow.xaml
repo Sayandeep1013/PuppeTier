@@ -125,10 +125,22 @@
                 </Border>
 
                 <!-- Short-lived news: "Jade Peach can now control your slides", "Updated to 1.1.0". -->
-                <ui:InfoBar x:Name="NoteBar" Margin="0,24,0,0" IsClosable="True" IsOpen="False" />
+                <ui:InfoBar x:Name="NoteBar" Margin="0,16,0,0" IsClosable="True" IsOpen="False" />
+
+                <!-- A new version was found in the background: say so up here, the details are in Updates. -->
+                <ui:CardAction x:Name="UpdateBanner" Margin="0,16,0,0" Padding="16,12" Visibility="Collapsed" Click="UpdateBanner_Click"
+                               AutomationProperties.Name="Update available">
+                    <ui:CardAction.Icon>
+                        <ui:SymbolIcon Symbol="ArrowCircleDown24" />
+                    </ui:CardAction.Icon>
+                    <StackPanel>
+                        <ui:TextBlock x:Name="UpdateBannerTitle" Style="{StaticResource RowTitle}" />
+                        <ui:TextBlock Text="See what's new and install it under Updates." Style="{StaticResource RowCaption}" />
+                    </StackPanel>
+                </ui:CardAction>
 
                 <!-- A new phone asks to connect. -->
-                <ui:Card x:Name="ApprovalCard" Visibility="Collapsed" Margin="0,24,0,0" Padding="16" BorderThickness="2">
+                <ui:Card x:Name="ApprovalCard" Visibility="Collapsed" Margin="0,16,0,0" Padding="16" BorderThickness="2">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
