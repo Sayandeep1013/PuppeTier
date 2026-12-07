@@ -157,10 +157,20 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         val l = BleLink(app, device, linkListener(laptop))
         link = l
         linkJob = viewModelScope.launch {
-            if (!l.open(hello()) && link === l) {
-                link = null
+            if (!l.open(hello())) {
+                if (link === l) {
+                    link = null
+                    autoConnect = false
+                    _ui.update { it.copy(link = LinkState.Failed("Couldn't connect to ${laptop.label}. Is PPTier open on it?")) }
+                }
+                return@launch
+            }
+            // The laptop answers a hello straight away. Silence means something is stuck: say so instead of spinning.
+            delay(8000)
+            if (link === l && _ui.value.link is LinkState.Connecting) {
+                closeLink()
                 autoConnect = false
-                _ui.update { it.copy(link = LinkState.Failed("Couldn't connect to ${laptop.label}. Is PPTier open on it?")) }
+                _ui.update { it.copy(link = LinkState.Failed("${laptop.label} didn't answer. Quit PPTier on the laptop (tray icon → Quit), open it again, then retry.")) }
             }
         }
     }

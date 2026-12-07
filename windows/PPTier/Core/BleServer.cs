@@ -68,7 +68,7 @@ public sealed class BleServer
         while (true)
         {
             try { await CheckAsync(); }
-            catch (Exception e) { Teardown(); SetStatus("Bluetooth problem: " + e.Message, false); }
+            catch (Exception e) { Log.Write("check failed: " + e); SetStatus("Bluetooth problem: " + e.Message, false); }
             await Task.Delay(3000);
         }
     }
@@ -90,8 +90,19 @@ public sealed class BleServer
             SetStatus("Bluetooth is off. Turn it on in the Windows quick settings.", false);
             return;
         }
-        if (provider == null) { Log.Write("starting GATT service"); await StartAsync(); }
+        if (provider == null) { Log.Write("starting GATT service"); await StartAsync(); return; }
+        // Windows stops advertising now and then (Bluetooth toggled, sleep). Advertise the same service again:
+        // creating a second one would leave phones talking to the old copy.
+        if (!IsAdvertising(provider.AdvertisementStatus))
+        {
+            Log.Write($"advertising is {provider.AdvertisementStatus}; restarting it");
+            try { provider.StartAdvertising(Advertising); } catch (Exception e) { Log.Write("restart failed: " + e.Message); }
+        }
     }
+
+    private static readonly GattServiceProviderAdvertisingParameters Advertising = new() { IsConnectable = true, IsDiscoverable = true };
+
+    private static bool IsAdvertising(GattServiceProviderAdvertisementStatus s) => s.ToString().StartsWith("Started", StringComparison.Ordinal);
 
     private async Task StartAsync()
     {
@@ -130,20 +141,18 @@ public sealed class BleServer
         events.SubscribedClientsChanged += OnSubscribersChanged;
         p.AdvertisementStatusChanged += (_, e) =>
         {
-            if (e.Status == GattServiceProviderAdvertisementStatus.Started) SetStatus("Ready. Phones nearby can find this laptop.", true);
-            else if (e.Status == GattServiceProviderAdvertisementStatus.Aborted) { Teardown(); SetStatus("Bluetooth stopped. Restarting…", false); }
+            Log.Write($"advertising: {e.Status} ({e.Error})");
+            if (IsAdvertising(e.Status)) SetStatus("Ready. Phones nearby can find this laptop.", true);
+            else SetStatus("Bluetooth paused. Restarting…", false);
         };
-        p.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true });
         provider = p;
-        if (p.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started) SetStatus("Ready. Phones nearby can find this laptop.", true);
+        p.StartAdvertising(Advertising);
+        if (IsAdvertising(p.AdvertisementStatus)) SetStatus("Ready. Phones nearby can find this laptop.", true);
     }
 
+    /** Bluetooth went away: every phone is disconnected. The service itself is kept and re-advertised later. */
     private void Teardown()
     {
-        var p = provider;
-        provider = null;
-        events = null;
-        if (p != null) { try { p.StopAdvertising(); } catch { } }
         if (!phones.IsEmpty) { phones.Clear(); Changed?.Invoke(); }
     }
 
