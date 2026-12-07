@@ -30,4 +30,5 @@ Tested so far with LibreOffice Impress, plus keys mode in a browser. Still to tr
 ## Smaller items
 - Remove the leftover debug log lines in the phone's Bluetooth link (`op start`, `subscribe`).
 - LibreOffice can't report animation steps, so "Next press shows" names the next slide only.
+- The laptop window's switches still use the Windows accent colour (cyan) instead of the laptop's colour. WPF-UI resets it; needs a closer look.
 - macOS laptop app.
