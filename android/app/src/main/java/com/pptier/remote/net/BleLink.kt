@@ -11,6 +11,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.util.Log
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -76,7 +77,7 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
         val events = service.getCharacteristic(EVENTS)
         command = service.getCharacteristic(COMMAND)
         if (events == null || command == null) { close(); return false }
-        g.setCharacteristicNotification(events, true)
+        Log.d(TAG, "subscribe: ${g.setCharacteristicNotification(events, true)}")
         val cccd = events.getDescriptor(CCCD) ?: run { close(); return false }
         if (op { writeDescriptor(g, cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }.first != BluetoothGatt.GATT_SUCCESS) { close(); return false }
         return write(hello)
@@ -144,6 +145,7 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
 
     /** Messages arrive split into notifications: [kind][flags: 1 = last] + payload. */
     private fun onFrame(b: ByteArray) {
+        Log.d(TAG, "frame ${b.size} bytes kind=${b.getOrNull(0)} flags=${b.getOrNull(1)}")
         if (b.size < 2) return
         synchronized(inbox) {
             if (inbox.size() == 0) inboxKind = b[0].toInt()
@@ -156,6 +158,7 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
     }
 
     private fun onJson(text: String) {
+        Log.d(TAG, "json ${text.take(120)}")
         val o = runCatching { JSONObject(text) }.getOrNull() ?: return
         when (o.optString("t")) {
             "auth" -> listener?.onAuth(o.optString("state"), o.optString("laptop"), o.optString("color").ifBlank { null })
@@ -184,6 +187,7 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
 
     /** Android runs one GATT operation at a time: start one, wait for its callback. */
     private suspend fun op(start: () -> Boolean): Pair<Int, ByteArray?> = ops.withLock {
+        Log.d(TAG, "op start")
         if (closed && gatt == null) return@withLock -3 to null
         val done = CompletableDeferred<Pair<Int, ByteArray?>>()
         pending = done
@@ -257,5 +261,6 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
         private val EVENTS: UUID = UUID.fromString("6b1f0004-5d2a-4a5e-9e3c-707074696572")
         private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private const val KIND_JSON = 1
+        private const val TAG = "PPTierBle"
     }
 }

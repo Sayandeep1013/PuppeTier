@@ -90,7 +90,7 @@ public sealed class BleServer
             SetStatus("Bluetooth is off. Turn it on in the Windows quick settings.", false);
             return;
         }
-        if (provider == null) await StartAsync();
+        if (provider == null) { Log.Write("starting GATT service"); await StartAsync(); }
     }
 
     private async Task StartAsync()
@@ -200,6 +200,7 @@ public sealed class BleServer
         JsonElement msg;
         try { msg = JsonDocument.Parse(bytes).RootElement; } catch { return; }
         var type = Str(msg, "t");
+        Log.Write($"<- {phone.Key[^17..]} {type}");
         switch (type)
         {
             case "hello":
@@ -326,9 +327,15 @@ public sealed class BleServer
         try
         {
             var ev = events;
-            var client = ev?.SubscribedClients.FirstOrDefault(c => c.Session.DeviceId.Id == phone.Key);
-            if (ev == null || client == null) return;
+            var subscribed = ev?.SubscribedClients.ToList() ?? new();
+            var client = subscribed.FirstOrDefault(c => c.Session.DeviceId.Id == phone.Key);
+            if (ev == null || client == null)
+            {
+                Log.Write($"-> kind {kind}: no subscriber for {phone.Key} (subscribed: {string.Join(", ", subscribed.Select(c => c.Session.DeviceId.Id))})");
+                return;
+            }
             int max = Math.Max(20, (int)client.MaxNotificationSize) - 2;
+            Log.Write($"-> kind {kind}, {payload.Length} bytes, chunk {max}");
             for (int offset = 0; ; offset += max)
             {
                 int n = Math.Min(max, payload.Length - offset);
@@ -337,11 +344,12 @@ public sealed class BleServer
                 frame[0] = kind;
                 frame[1] = (byte)(last ? 1 : 0);
                 Array.Copy(payload, offset, frame, 2, n);
-                await ev.NotifyValueAsync(Buffer(frame), client);
+                var result = await ev.NotifyValueAsync(Buffer(frame), client);
+                if (result.Status != GattCommunicationStatus.Success) Log.Write($"   notify failed: {result.Status} {result.ProtocolError}");
                 if (last) break;
             }
         }
-        catch { /* the phone walked out of range; it will reconnect */ }
+        catch (Exception e) { Log.Write("   send error: " + e.Message); /* out of range; it will reconnect */ }
         finally { phone.SendLock.Release(); }
     }
 
