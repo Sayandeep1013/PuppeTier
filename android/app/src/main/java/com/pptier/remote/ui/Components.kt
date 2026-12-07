@@ -263,7 +263,7 @@ internal fun UpdateCard(state: UpdateState, updater: AppUpdater, live: Boolean) 
             when (state) {
                 is UpdateState.Available -> {
                     if (state.notes.isNotBlank()) Text(state.notes, style = MaterialTheme.typography.bodyMedium, maxLines = 4)
-                    if (live) Text("It'll wait until your slideshow is over.", style = MaterialTheme.typography.bodyMedium)
+                    if (live) Text("Installing restarts PuppeTier, so it waits until you leave this laptop.", style = MaterialTheme.typography.bodyMedium)
                     Actions {
                         TextButton(onClick = updater::dismiss, shapes = ButtonDefaults.shapes()) { Text("Later") }
                         Button(onClick = { activity?.let(updater::install) }, enabled = !live && activity != null, shapes = ButtonDefaults.shapes()) {
