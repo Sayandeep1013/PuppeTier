@@ -3,7 +3,6 @@
 package com.pptier.remote.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -158,7 +157,7 @@ private fun LaptopCard(laptop: Laptop, connecting: Boolean, onClick: () -> Unit,
                 Text(laptop.host, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                AnimatedVisibility(connecting, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                androidx.compose.animation.AnimatedVisibility(connecting, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                     LoadingIndicator(Modifier.size(36.dp))
                 }
             }
