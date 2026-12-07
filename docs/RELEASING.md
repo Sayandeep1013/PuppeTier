@@ -8,7 +8,7 @@
 | Phone, installed from Google Play | Google Play | Play's in-app update: the app downloads it in the background and offers **Restart to update**. |
 
 ## Publish a version
-1. Optional: write `docs/release-notes/v1.2.0.md`. The apps show its first lines as "What's new".
+1. Write `docs/release-notes/v1.2.0.md` (copy the last one). Start it with **a one-line summary and up to three short bullets, in plain words, before any heading**. The apps show exactly that part on their update cards. The rest (tables, headings, links) is for the release page only.
 2. Tag and push:
    ```
    git tag v1.2.0

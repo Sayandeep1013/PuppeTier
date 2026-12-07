@@ -244,14 +244,22 @@ private class GitHubUpdater(private val app: Application, private val scope: Cor
     }
 }
 
-/** GitHub release notes, trimmed to a few readable lines for the phone. */
+/**
+ * The release notes' opening summary for the update card: the lines before the first heading, as plain text.
+ * Markdown tables, HTML, links and emphasis are dropped, so the card never shows raw Markdown.
+ */
 private fun shortNotes(body: String): String =
     body.lines()
-        .map { it.trim().removePrefix("#").removePrefix("#").removePrefix("#").removePrefix("- ").removePrefix("* ").trim() }
-        .filter { it.isNotBlank() && !it.startsWith("**Full Changelog") && !it.startsWith("<!--") }
+        .map { it.trim() }
+        .let { all -> all.indexOfFirst { it.startsWith("#") }.let { h -> if (h > 0) all.take(h) else all } }
+        .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("|") && !it.startsWith("<") && !it.startsWith("```") && !it.startsWith("**Full Changelog") }
+        .map { line ->
+            line.replace(Regex("""\[([^\]]+)]\([^)]*\)"""), "$1").replace("**", "").replace("`", "")
+                .let { if (it.startsWith("- ") || it.startsWith("* ")) "• " + it.drop(2) else it }
+        }
         .take(4)
         .joinToString("\n")
-        .take(400)
+        .let { if (it.length > 400) it.take(399).trimEnd() + "…" else it }
 
 /** Hands results from the system installer back to the updater. */
 internal object InstallResults {

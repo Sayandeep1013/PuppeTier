@@ -303,15 +303,20 @@ public sealed class Updater
 
     private static Version Trim(Version v) => new(v.Major, Math.Max(0, v.Minor), Math.Max(0, v.Build));
 
-    /** The first few lines of the release notes, without Markdown headings. */
+    /**
+     * The release notes' opening summary for the update card: the lines before the first heading, as plain text.
+     * Markdown tables, HTML, links and emphasis are dropped, so the card never shows raw Markdown.
+     */
     private static string ShortNotes(string? body)
     {
         if (string.IsNullOrWhiteSpace(body)) return "";
-        var lines = body.Replace("\r", "").Split('\n')
-            .Select(l => l.Trim())
-            .Where(l => l.Length > 0 && !l.StartsWith('#') && !l.StartsWith("<!--"))
+        var all = body.Replace("\r", "").Split('\n').Select(l => l.Trim()).ToList();
+        var heading = all.FindIndex(l => l.StartsWith('#'));
+        if (heading > 0) all = all.Take(heading).ToList();
+        var lines = all
+            .Where(l => l.Length > 0 && !l.StartsWith('#') && !l.StartsWith('|') && !l.StartsWith('<') && !l.StartsWith("```") && !l.StartsWith("**Full Changelog"))
+            .Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"\[([^\]]+)\]\([^)]*\)", "$1").Replace("**", "").Replace("`", ""))
             .Select(l => l.StartsWith("- ") || l.StartsWith("* ") ? "• " + l[2..] : l)
-            .Select(l => l.Replace("**", "").Replace("`", ""))
             .Take(4);
         var text = string.Join("\n", lines);
         return text.Length > 320 ? text[..317].TrimEnd() + "…" : text;

@@ -138,6 +138,7 @@ Both apps update **from inside the app**, so you never go back to the website.
 - **Phone:** a card says **Update vX is ready**. Tap **Update**.
   - The first time, Android asks you to allow PuppeTier to install apps. Tap **Open settings**, switch it on and come back.
   - Then tap **Update** in Android's own box.
+  - If **Google Play Protect** says *App scan recommended*, tap **Scan app**. Google checks the app and the update continues. PuppeTier isn't on the Play Store yet, so Play Protect doesn't know it.
   - Updates wait while you're connected to a laptop, because installing restarts the app. Use them from the home screen or **⋮ → About and updates**.
 
 Both apps check by themselves about every 6 hours. Nothing installs without you pressing the button.
@@ -155,6 +156,7 @@ Both apps check by themselves about every 6 hours. Nothing installs without you 
 | *Reconnecting…* | You walked out of range, or the laptop went to sleep. Come closer or wake the laptop. It reconnects by itself. |
 | "Windows protected your PC" | **More info** → **Run anyway**. It's only the first time. |
 | The phone can't install the APK | Allow **Install unknown apps** for the app you opened the file from. |
+| Google Play Protect warns about PuppeTier | Tap **Scan app** (recommended), or **More details → Install anyway**. It appears because PuppeTier isn't on the Play Store yet. |
 
 Still stuck? See [how to report a problem](TESTING.md#how-to-report).
 
