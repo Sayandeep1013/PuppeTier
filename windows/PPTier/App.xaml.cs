@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using PPTier.Core;
 using Forms = System.Windows.Forms;
@@ -13,15 +14,23 @@ public partial class App : System.Windows.Application
     public Settings Settings { get; private set; } = null!;
     public Presenter Presenter { get; private set; } = null!;
     public BleServer Ble { get; private set; } = null!;
+    public Updater Updater { get; } = new();
 
     private Mutex? single;
     private EventWaitHandle? showSignal;
     private Forms.NotifyIcon? tray;
+    private Forms.ToolStripMenuItem? updateItem;
     private MainWindow? window;
+    private bool quitting;
+    public bool Quitting => quitting;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Just updated: the old copy is still quitting. Let it go first, then tidy up its file.
+        bool updated = e.Args.Contains("--updated");
+        if (updated) Updater.FinishUpdate(e.Args);
 
         // Only one PuppeTier at a time: a second double-click just brings the window back.
         single = new Mutex(true, "PPTier.Windows.SingleInstance", out bool first);
@@ -32,6 +41,7 @@ public partial class App : System.Windows.Application
             Shutdown();
             return;
         }
+        if (!updated) Updater.FinishUpdate(Array.Empty<string>());  // a leftover PuppeTier.exe.old from an earlier update
         new Thread(() => { while (showSignal.WaitOne()) Dispatcher.Invoke(ShowWindow); }) { IsBackground = true }.Start();
         // For testing and support: another process can ask for a picture of the window (rendered off-screen).
         var snapSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "PPTier.Windows.Snapshot");
@@ -40,6 +50,7 @@ public partial class App : System.Windows.Application
         Settings = Settings.Load();
         Presenter = new Presenter();
         Ble = new BleServer(Settings, Presenter);
+        Log.Write($"PuppeTier {Updater.CurrentText} starting{(updated ? " (just updated)" : "")}; signed: {Updater.CanInstall}");
 
         tray = new Forms.NotifyIcon
         {
@@ -48,21 +59,34 @@ public partial class App : System.Windows.Application
             Visible = true,
             ContextMenuStrip = new Forms.ContextMenuStrip(),
         };
-        tray.ContextMenuStrip.Items.Add("Open PuppeTier", null, (_, _) => ShowWindow());
-        tray.ContextMenuStrip.Items.Add("Quit", null, (_, _) => Quit());
+        var open = new Forms.ToolStripMenuItem("Open PuppeTier", null, (_, _) => ShowWindow()) { Font = new Font(Forms.Control.DefaultFont, System.Drawing.FontStyle.Bold) };
+        updateItem = new Forms.ToolStripMenuItem("Check for updates", null, (_, _) => ShowUpdates());
+        tray.ContextMenuStrip.Items.Add(open);
+        tray.ContextMenuStrip.Items.Add(updateItem);
+        tray.ContextMenuStrip.Items.Add(new Forms.ToolStripSeparator());
+        tray.ContextMenuStrip.Items.Add("Quit PuppeTier", null, (_, _) => RequestQuit());
         tray.MouseClick += (_, a) => { if (a.Button == Forms.MouseButtons.Left) ShowWindow(); };
+        tray.BalloonTipClicked += (_, _) => ShowWindow();
 
         Ble.ApprovalNeeded += phone => Dispatcher.Invoke(() =>
         {
             ShowWindow();
             tray.ShowBalloonTip(5000, "PuppeTier", $"{phone.Name} wants to control your slides.", Forms.ToolTipIcon.Info);
         });
+        Updater.Changed += () => Dispatcher.BeginInvoke(UpdateTray);
 
         window = new MainWindow(this);
-        if (!e.Args.Contains("--tray")) window.Show();
+        bool hidden = e.Args.Contains("--tray");
+        if (!hidden) window.Show();
+        if (updated)
+        {
+            window.ShowUpdated();
+            if (hidden) tray.ShowBalloonTip(4000, "PuppeTier is up to date", $"Now on version {Updater.CurrentText}.", Forms.ToolTipIcon.Info);
+        }
 
         Presenter.Start();
         _ = Ble.RunAsync();
+        Updater.StartBackgroundChecks();
     }
 
     public void ShowWindow()
@@ -74,6 +98,22 @@ public partial class App : System.Windows.Application
         window.Topmost = true;  // pop above PowerPoint once, then behave normally
         window.Topmost = false;
         window.Focus();
+    }
+
+    /** From the tray: open the window at the Updates card and check (or show the update that's waiting). */
+    private void ShowUpdates()
+    {
+        ShowWindow();
+        window?.ShowUpdates();
+        if (Updater.State is not (UpdateState.Available or UpdateState.Downloading or UpdateState.Installing)) _ = Updater.CheckAsync();
+    }
+
+    private void UpdateTray()
+    {
+        if (updateItem == null || tray == null) return;
+        bool waiting = Updater.State == UpdateState.Available && Updater.Latest != null;
+        updateItem.Text = waiting ? $"Install update {Updater.Latest!.ToString(3)}…" : Updater.State == UpdateState.Downloading ? "Downloading update…" : "Check for updates";
+        tray.Text = waiting ? $"PuppeTier · {Settings.Name} · update ready" : $"PuppeTier · {Settings.Name}";
     }
 
     /** Closing the window keeps PuppeTier in the tray, so the phone stays connected. */
@@ -88,9 +128,46 @@ public partial class App : System.Windows.Application
         }
     }
 
+    /** Quit, but ask first while a phone is connected: quitting takes the remote away mid-talk. */
+    public async void RequestQuit()
+    {
+        if (quitting || window == null) return;
+        var connected = Ble.Phones.Where(p => p.Authed).Select(p => p.Name).ToList();
+        if (connected.Count > 0)
+        {
+            ShowWindow();
+            if (!await window.ConfirmQuitAsync(connected)) return;
+        }
+        Quit();
+    }
+
     public void Quit()
     {
-        if (tray != null) { tray.Visible = false; tray.Dispose(); }
+        if (quitting) return;
+        quitting = true;
+        Log.Write("quitting");
+        Ble?.Stop();
+        if (tray != null) { tray.Visible = false; tray.Dispose(); tray = null; }
         Shutdown();
+    }
+
+    /** Downloads and checks the update, then hands over to the new copy. */
+    public async Task InstallUpdateAsync()
+    {
+        if (!await Updater.DownloadAndSwapAsync()) return;
+        bool hidden = window?.IsVisible != true;
+        try
+        {
+            // The new copy waits for this one to end before it starts Bluetooth, so starting it first is safe.
+            Updater.Relaunch(hidden);
+        }
+        catch (Exception e)
+        {
+            // The new version is already in place; it just didn't start. The next start runs it.
+            Log.Write("update: relaunch failed: " + e.Message);
+            window?.ShowNote("Update installed", "Quit PuppeTier and open it again to finish.", Wpf.Ui.Controls.InfoBarSeverity.Warning);
+            return;
+        }
+        Quit();
     }
 }
