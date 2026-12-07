@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -70,6 +71,8 @@ fun App(vm: RemoteViewModel) {
             snackbar.showSnackbar(msg)
         }
     }
+    // Back from the keyboard or Wi-Fi screens returns to the laptop list instead of closing the app.
+    BackHandler(enabled = ui.screen == Screen.Keyboard || ui.screen == Screen.Connect) { vm.openHome() }
     val motion = MaterialTheme.motionScheme
     Scaffold(modifier = Modifier.fillMaxSize(), snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         AnimatedContent(
@@ -87,11 +90,12 @@ fun App(vm: RemoteViewModel) {
                     onManual = vm::connectManual,
                     onPin = vm::submitPin,
                     onDismissPin = vm::dismissPin,
-                    onBluetooth = vm::openBluetooth,
+                    onBluetooth = vm::openHome,
                     contentPadding = padding,
                 )
                 Screen.Remote -> RemoteScreen(ui, vm, padding)
-                Screen.Bluetooth -> com.pptier.remote.ui.BluetoothScreen(vm, padding)
+                Screen.Home -> com.pptier.remote.ui.HomeScreen(vm, padding)
+                Screen.Keyboard -> com.pptier.remote.ui.BluetoothScreen(vm, padding)
             }
         }
     }

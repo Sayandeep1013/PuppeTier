@@ -55,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -169,7 +170,7 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
                         InfoPane(view, ui.clockOffset, picked, thumbLoader, vm, onClosePreview = { picked = null }, Modifier.weight(1f).fillMaxWidth())
                         PressButtons(nextSignal, backSignal, vm, Modifier.fillMaxWidth().height(this@BoxWithConstraints.maxHeight * 0.36f))
                     }
-                    SlideStrip(view, picked, thumbLoader, onTile)
+                    if (view.slides.isNotEmpty()) SlideStrip(view, picked, thumbLoader, onTile)
                 }
             }
         }
@@ -187,7 +188,7 @@ private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel) {
         Column(Modifier.weight(1f)) {
             Text(ui.laptop?.name ?: view.host, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             AnimatedContent(
-                targetState = when { !ui.online -> "Reconnecting…"; view.blank -> "Screen is blank"; view.ready -> "Live on the big screen"; else -> "Not showing yet" },
+                targetState = when { !ui.online -> "Reconnecting…"; view.blank -> "Screen is blank"; view.isKeys && view.ready -> "Keys go to ${view.keysApp ?: "the laptop"}"; view.ready -> "Live on the big screen"; else -> "Not showing yet" },
                 transitionSpec = { (fadeIn() + slideInVertically { it / 2 }) togetherWith (fadeOut() + slideOutVertically { -it / 2 }) },
                 label = "status",
             ) { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant) }
@@ -201,7 +202,7 @@ private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel) {
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(20.dp)) {
                 DropdownMenuItem(text = { Text("Restart the timer") }, onClick = { menu = false; vm.send("timer") })
                 DropdownMenuItem(text = { Text("Back to the first slide") }, onClick = { menu = false; vm.send("reset") })
-                if (view.isPowerPoint && view.ready) {
+                if ((view.isPowerPoint && view.ready) || view.isKeys) {
                     DropdownMenuItem(text = { Text("End the slideshow") }, onClick = { menu = false; vm.send("stop") })
                 }
                 DropdownMenuItem(
@@ -211,7 +212,7 @@ private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel) {
                 )
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("Switch laptop") }, onClick = { menu = false; vm.switchLaptop() })
-                DropdownMenuItem(text = { Text("Use Bluetooth mode") }, onClick = { menu = false; vm.openBluetooth() })
+                DropdownMenuItem(text = { Text("Use as a Bluetooth keyboard") }, onClick = { menu = false; vm.openKeyboard() })
             }
         }
     }
@@ -264,12 +265,16 @@ private fun InfoPane(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SourceSwitch(view.source) { vm.send("source", mapOf("source" to it)) }
+            if (view.sources.deckAvailable) SourceSwitch(view.source) { vm.send("source", mapOf("source" to it)) }
             AnimatedVisibility(!view.ready, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 NotReadyCard(view) { vm.send("start") }
             }
-            SlideHeader(view, thumb)
-            NextUpCard(view)
+            if (view.isKeys) {
+                if (view.ready) KeysCard(view, vm)
+            } else {
+                SlideHeader(view, thumb)
+                NextUpCard(view)
+            }
             AnimatedVisibility(view.poll != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 view.poll?.let { PollCard(it, offset) }
             }
@@ -281,6 +286,34 @@ private fun InfoPane(
             exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(targetScale = 0.9f),
         ) {
             PreviewPanel(lastPicked, view, thumb, onShow = { vm.goTo(lastPicked); onClosePreview() }, onCancel = onClosePreview)
+        }
+    }
+}
+
+/** PowerPoint isn't open on the laptop: the phone's buttons become presentation keys for the app in front. */
+@Composable
+private fun KeysCard(view: RemoteView, vm: RemoteViewModel) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("CONTROLLING", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp))
+            Text(view.keysApp ?: "The app in front", style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (view.title.isNotBlank()) Text(view.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                "Works with Google Slides, PDFs, Canva and more. Open PowerPoint on the laptop for slide pictures and notes.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.send("start") }) {
+                    Icon(painterResource(R.drawable.ic_play), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Start")
+                }
+                OutlinedButton(onClick = { vm.send("stop") }) { Text("End") }
+            }
         }
     }
 }

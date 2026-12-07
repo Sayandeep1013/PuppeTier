@@ -23,10 +23,19 @@ class Prefs(context: Context) {
     fun savePin(host: String, pin: String) = sp.edit().putString("pin_$host", pin).apply()
     fun forgetPin(host: String) = sp.edit().remove("pin_$host").apply()
 
-    /** "bt" (Bluetooth keyboard, the default) or "wifi" (PPTier for Windows). */
+    /** "app" (PPTier for Windows over Bluetooth, the default), "keyboard" (Bluetooth keyboard) or "wifi". */
     var mode: String
-        get() = sp.getString("mode", "bt") ?: "bt"
-        set(v) = sp.edit().putString("mode", v).apply()
+        get() = sp.getString("mode2", "app") ?: "app"
+        set(v) = sp.edit().putString("mode2", v).apply()
+
+    /** Lets a laptop recognise this phone next time, so it only has to be allowed once. */
+    val installId: String
+        get() = sp.getString("install_id", null) ?: java.util.UUID.randomUUID().toString().also { sp.edit().putString("install_id", it).apply() }
+
+    /** The friendly name of the last laptop we presented from ("Blue Kiwi"): reconnect to it by itself. */
+    var lastPc: String?
+        get() = sp.getString("last_pc", null)
+        set(v) = sp.edit().putString("last_pc", v).apply()
 
     var volumeKeys: Boolean
         get() = sp.getBoolean("volume_keys", true)

@@ -81,7 +81,7 @@ fun ConnectScreen(
                 TextButton(onClick = onBluetooth) {
                     Icon(painterResource(R.drawable.ic_back), null, Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Bluetooth mode")
+                    Text("Laptops nearby")
                 }
             }
         }

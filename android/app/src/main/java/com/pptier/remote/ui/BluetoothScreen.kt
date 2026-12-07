@@ -118,8 +118,8 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(4.dp))
-        IdleMorphingBlob(size = 128.dp, color = friendly.color) {
-            Icon(painterResource(R.drawable.ic_bluetooth), null, tint = Color.White, modifier = Modifier.size(50.dp))
+        HeroShape(size = 156.dp, color = friendly.color) {
+            Icon(painterResource(R.drawable.ic_bluetooth), null, modifier = Modifier.size(44.dp))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("THIS PHONE IS", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.6.sp), color = colors.onSurfaceVariant)
@@ -134,7 +134,7 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
             Status.Unsupported -> InfoCard(
                 "This phone can't act as a Bluetooth clicker.",
                 "You can still control slides with PPTier for Windows over Wi-Fi.",
-                action = "Use PPTier for Windows", onAction = vm::openWifi,
+                action = "Use PPTier for Windows", onAction = vm::openHome,
             )
             Status.NeedsPermission -> InfoCard(
                 "Allow nearby devices",
@@ -169,7 +169,7 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
 
         Spacer(Modifier.height(4.dp))
         Card(
-            onClick = vm::openWifi,
+            onClick = vm::openHome,
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
             modifier = Modifier.fillMaxWidth(),
@@ -264,7 +264,7 @@ private fun FromLaptop(bt: BluetoothKeyboard, visibleName: String, onBack: () ->
 }
 
 @Composable
-private fun InfoCard(title: String, body: String, action: String, onAction: () -> Unit) {
+internal fun InfoCard(title: String, body: String, action: String, onAction: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Card(
         shape = RoundedCornerShape(28.dp),
@@ -280,7 +280,7 @@ private fun InfoCard(title: String, body: String, action: String, onAction: () -
 }
 
 @Composable
-private fun BusyCard(title: String, body: String) {
+internal fun BusyCard(title: String, body: String) {
     val colors = MaterialTheme.colorScheme
     Card(
         shape = RoundedCornerShape(28.dp),
@@ -373,7 +373,7 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
                         )
                         HorizontalDivider()
                         DropdownMenuItem(text = { Text("Disconnect") }, onClick = { menu = false; vm.bt.disconnect() })
-                        DropdownMenuItem(text = { Text("PPTier for Windows (Wi-Fi)") }, onClick = { menu = false; vm.bt.disconnect(); vm.openWifi() })
+                        DropdownMenuItem(text = { Text("Use PPTier for Windows") }, onClick = { menu = false; vm.bt.disconnect(); vm.openHome() })
                     }
                 }
             }

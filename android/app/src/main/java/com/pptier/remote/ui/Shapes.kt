@@ -3,6 +3,8 @@
 package com.pptier.remote.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -11,6 +13,17 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -109,25 +122,82 @@ fun MorphingBadge(
     }
 }
 
-/** A shape that keeps slowly morphing and spinning on its own: used while waiting. */
+/** Kept for older call sites: a calm hero shape that ripples while waiting. */
 @Composable
-fun IdleMorphingBlob(size: Dp, color: Color, modifier: Modifier = Modifier, content: @Composable () -> Unit = {}) {
-    val t = rememberInfiniteTransition(label = "blob")
-    val phase by t.animateFloat(0f, ExpressiveShapes.size.toFloat(), infiniteRepeatable(tween(ExpressiveShapes.size * 1400, easing = LinearEasing)), label = "phase")
-    val spin by t.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "spin")
-    val breathe by t.animateFloat(0.94f, 1.04f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "breathe")
-    val i = phase.toInt() % ExpressiveShapes.size
-    val morph = remember(i) { Morph(ExpressiveShapes[i], ExpressiveShapes[(i + 1) % ExpressiveShapes.size]) }
-    val local = (phase - phase.toInt()).let { p -> (p * 1.6f - 0.3f).coerceIn(0f, 1f) } // pause on each shape, then morph
-    val eased = local * local * (3 - 2 * local)
-    Box(
-        modifier
-            .size(size)
-            .graphicsLayer { rotationZ = spin; scaleX = breathe; scaleY = breathe }
-            .clip(MorphShape(morph, eased))
-            .background(color),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.graphicsLayer { rotationZ = -spin }, contentAlignment = Alignment.Center) { content() }
+fun IdleMorphingBlob(size: Dp, color: Color, modifier: Modifier = Modifier, content: @Composable () -> Unit = {}) =
+    HeroShape(size = size, color = color, modifier = modifier, searching = true, content = content)
+
+/** White or near-black, whichever reads better on [background]. */
+fun contentColorOn(background: Color): Color = if (background.luminance() > 0.55f) Color(0xFF1B1B1F) else Color.White
+
+/**
+ * The big identity shape at the top of a screen, in the Material 3 Expressive style:
+ * a soft tonal cookie behind a solid one. They turn slowly against each other and the front one breathes.
+ * While [searching], rings drift outwards. When [shape] changes (something happened), it morphs with a spring.
+ */
+@Composable
+fun HeroShape(
+    size: Dp,
+    color: Color,
+    modifier: Modifier = Modifier,
+    searching: Boolean = false,
+    shape: RoundedPolygon = MaterialShapes.Cookie9Sided,
+    content: @Composable () -> Unit = {},
+) {
+    val t = rememberInfiniteTransition(label = "hero")
+    val turn by t.animateFloat(0f, 360f, infiniteRepeatable(tween(72_000, easing = LinearEasing)), label = "turn")
+    val breathe by t.animateFloat(0.965f, 1.035f, infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe")
+    val wave by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2800, easing = LinearEasing)), label = "wave")
+
+    var from by remember { mutableStateOf(shape) }
+    var to by remember { mutableStateOf(shape) }
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(shape) {
+        if (shape === to) return@LaunchedEffect
+        from = to
+        to = shape
+        progress.snapTo(0f)
+        progress.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 220f))
+    }
+    val morph = remember(from, to) { Morph(from, to) }
+    val backShape = remember { MorphShape(Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Cookie12Sided), 0f) }
+    val searchAlpha by animateFloatAsState(if (searching) 1f else 0f, tween(600), label = "search")
+    val light = remember(color) { lerp(color, Color.White, 0.22f) }
+
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        if (searchAlpha > 0f) {
+            for (offset in listOf(0f, 0.5f)) {
+                val p = (wave + offset) % 1f
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = 0.62f + 0.4f * FastOutSlowInEasing.transform(p)
+                            scaleX = s; scaleY = s
+                            alpha = (1f - p) * 0.7f * searchAlpha
+                        }
+                        .border(2.dp, color.copy(alpha = 0.7f), CircleShape)
+                )
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxSize(0.9f)
+                .graphicsLayer { rotationZ = turn }
+                .clip(backShape)
+                .background(color.copy(alpha = 0.2f))
+        )
+        Box(
+            Modifier
+                .fillMaxSize(0.66f)
+                .graphicsLayer { rotationZ = -turn * 0.7f; scaleX = breathe; scaleY = breathe }
+                .clip(MorphShape(morph, progress.value))
+                .background(Brush.linearGradient(listOf(light, color))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.graphicsLayer { rotationZ = turn * 0.7f }, contentAlignment = Alignment.Center) {
+                CompositionLocalProvider(LocalContentColor provides contentColorOn(color)) { content() }
+            }
+        }
     }
 }

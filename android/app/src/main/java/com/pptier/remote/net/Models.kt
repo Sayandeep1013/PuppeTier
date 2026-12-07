@@ -15,6 +15,7 @@ data class PollInfo(
 )
 
 data class Sources(
+    val deckAvailable: Boolean,
     val deckName: String,
     val pptAvailable: Boolean,
     val pptRunning: Boolean,
@@ -44,14 +45,18 @@ data class RemoteView(
     val poll: PollInfo?,
     val sources: Sources,
     val host: String,
+    /** "keys" mode: the app in front on the laptop that receives the presentation keys. */
+    val keysApp: String?,
 ) {
     val isPowerPoint get() = source == "ppt"
+    val isKeys get() = source == "keys"
 
     companion object {
         private fun JSONObject.longOrNull(k: String): Long? = if (isNull(k) || !has(k)) null else getLong(k)
 
-        fun parse(text: String): RemoteView {
-            val o = JSONObject(text)
+        fun parse(text: String): RemoteView = parse(JSONObject(text))
+
+        fun parse(o: JSONObject): RemoteView {
             val slidesJson = o.optJSONArray("slides")
             val slides = buildList {
                 if (slidesJson != null) for (i in 0 until slidesJson.length()) {
@@ -93,12 +98,14 @@ data class RemoteView(
                 thumbs = o.optBoolean("thumbs"),
                 poll = poll,
                 sources = Sources(
+                    deckAvailable = deck?.optBoolean("available", true) ?: false,
                     deckName = deck?.optString("name") ?: "Interactive slides",
                     pptAvailable = ppt?.optBoolean("available") ?: false,
                     pptRunning = ppt?.optBoolean("running") ?: false,
                     pptName = ppt?.let { if (it.isNull("name")) null else it.optString("name") },
                 ),
                 host = o.optString("host"),
+                keysApp = o.optJSONObject("keys")?.let { k -> if (k.isNull("app")) null else k.optString("app") },
             )
         }
     }

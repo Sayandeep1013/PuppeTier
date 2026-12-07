@@ -1,13 +1,17 @@
 package com.pptier.remote
 
 import android.app.Application
+import android.os.Build
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pptier.remote.bt.BluetoothKeyboard
+import com.pptier.remote.net.BleLink
 import com.pptier.remote.net.Discovery
 import com.pptier.remote.net.Laptop
 import com.pptier.remote.net.LaptopClient
+import com.pptier.remote.net.LaptopFinder
+import com.pptier.remote.net.NearbyLaptop
 import com.pptier.remote.net.RemoteView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -21,24 +25,41 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.sse.EventSource
+import org.json.JSONObject
 
-enum class Screen { Bluetooth, Connect, Remote }
+/** Home: laptops with PPTier nearby. Keyboard: phone as a Bluetooth keyboard. Connect: Wi-Fi by address. */
+enum class Screen { Home, Keyboard, Connect, Remote }
+
+/** Where we are in connecting to a laptop with PPTier for Windows. */
+sealed interface LinkState {
+    data object Idle : LinkState
+    data class Connecting(val laptop: String) : LinkState
+    data class WaitingForAllow(val laptop: String, val color: String?) : LinkState
+    data class Blocked(val laptop: String) : LinkState
+    data class Failed(val message: String) : LinkState
+}
 
 data class UiState(
-    val screen: Screen = Screen.Bluetooth,
+    val screen: Screen = Screen.Home,
+    // Home (PPTier for Windows over Bluetooth)
+    val nearby: List<NearbyLaptop> = emptyList(),
+    val link: LinkState = LinkState.Idle,
+    // Wi-Fi by address
     val laptops: List<Laptop> = emptyList(),
     val scanning: Boolean = false,
     val connecting: Laptop? = null,
     val askPinFor: Laptop? = null,
     val pinError: String? = null,
+    // Presenting
     val laptop: Laptop? = null,
+    val laptopColor: String? = null,
     val online: Boolean = false,
     val view: RemoteView? = null,
     val clockOffset: Long = 0,
     val volumeKeys: Boolean = true,
 )
 
-class RemoteViewModel(app: Application) : AndroidViewModel(app) {
+class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
 
     private val _ui = MutableStateFlow(UiState(volumeKeys = prefs.volumeKeys))
@@ -51,44 +72,184 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
+    /** Bluetooth keyboard mode: works with any laptop, nothing to install. */
+    val bt = BluetoothKeyboard(app)
+
+    /** Finds laptops running PPTier for Windows. */
+    val finder = LaptopFinder(app, viewModelScope)
+
+    // Wi-Fi by address (the Node helper)
     private var client: LaptopClient? = null
     private var stream: EventSource? = null
     private var generation = 0
     private var scanJob: Job? = null
     private var retryJob: Job? = null
 
-    /** Bluetooth keyboard mode: works with any laptop, nothing to install, no Wi-Fi needed. */
-    val bt = BluetoothKeyboard(app)
+    // Bluetooth link to PPTier for Windows
+    private var link: BleLink? = null
+    private var linkJob: Job? = null
+    private var autoConnect = true
 
     init {
-        bt.start()
-        if (prefs.mode == "wifi") {
-            _ui.update { it.copy(screen = Screen.Connect) }
-            val last = prefs.lastLaptop
-            val pin = last?.let { prefs.pinFor(it.host) }
-            if (last != null && pin != null) connect(last, pin, auto = true) else startScan()
+        when (prefs.mode) {
+            "keyboard" -> openKeyboard()
+            "wifi" -> {
+                _ui.update { it.copy(screen = Screen.Connect) }
+                val last = prefs.lastLaptop
+                val pin = last?.let { prefs.pinFor(it.host) }
+                if (last != null && pin != null) connect(last, pin, auto = true) else startScan()
+            }
+        }
+        viewModelScope.launch {
+            finder.laptops.collect { list ->
+                _ui.update { it.copy(nearby = list) }
+                // Last time's laptop is here: connect without asking.
+                val last = prefs.lastPc
+                if (autoConnect && last != null && link == null && _ui.value.screen == Screen.Home && _ui.value.link == LinkState.Idle) {
+                    list.firstOrNull { it.name == last }?.let { connectTo(it) }
+                }
+            }
         }
     }
 
-    // ---------- switching between Bluetooth and the Windows app ----------
+    // ---------------------------------------------------------------- modes
+
+    fun openHome() {
+        prefs.mode = "app"
+        dropWifi()
+        bt.stop()
+        _ui.update { it.copy(screen = Screen.Home, view = null, laptop = null, online = false, askPinFor = null, link = LinkState.Idle) }
+        startFinding()
+    }
+
+    fun openKeyboard() {
+        prefs.mode = "keyboard"
+        closeLink()
+        finder.stop()
+        dropWifi()
+        _ui.update { it.copy(screen = Screen.Keyboard, view = null, laptop = null, online = false) }
+        bt.start()
+    }
+
     fun openWifi() {
         prefs.mode = "wifi"
+        closeLink()
+        finder.stop()
+        bt.stop()
         _ui.update { it.copy(screen = Screen.Connect) }
         startScan()
     }
 
-    fun openBluetooth() {
-        prefs.mode = "bt"
-        generation++
-        stream?.cancel()
-        stream = null
-        client = null
-        scanJob?.cancel()
-        _ui.update { it.copy(screen = Screen.Bluetooth, view = null, laptop = null, online = false, askPinFor = null) }
-        bt.start()
+    // ---------------------------------------------------------------- PPTier for Windows, over Bluetooth
+
+    /** Called whenever Home is shown or comes back to the front. */
+    fun startFinding() {
+        if (_ui.value.screen != Screen.Home || !bt.hasPermission()) return
+        finder.start()
     }
 
-    // ---------- finding a laptop ----------
+    fun stopFinding() = finder.stop()
+
+    fun connectTo(laptop: NearbyLaptop) {
+        val device = finder.device(laptop.address) ?: return
+        closeLink()
+        _ui.update { it.copy(link = LinkState.Connecting(laptop.label)) }
+        val l = BleLink(app, device, linkListener(laptop))
+        link = l
+        linkJob = viewModelScope.launch {
+            if (!l.open(hello()) && link === l) {
+                link = null
+                autoConnect = false
+                _ui.update { it.copy(link = LinkState.Failed("Couldn't connect to ${laptop.label}. Is PPTier open on it?")) }
+            }
+        }
+    }
+
+    fun cancelLink() {
+        autoConnect = false
+        closeLink()
+        _ui.update { it.copy(link = LinkState.Idle) }
+    }
+
+    private fun hello() = JSONObject()
+        .put("t", "hello")
+        .put("id", prefs.installId)
+        .put("name", bt.friendly.text)
+        .put("device", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}")
+
+    private fun linkListener(laptop: NearbyLaptop) = object : BleLink.Listener {
+        override fun onAuth(state: String, laptopName: String, color: String?) {
+            val name = laptopName.ifBlank { laptop.label }
+            when (state) {
+                "ok" -> {
+                    prefs.lastPc = name
+                    autoConnect = true
+                    finder.stop()
+                    _ui.update {
+                        it.copy(
+                            screen = Screen.Remote, link = LinkState.Idle, online = true,
+                            laptop = Laptop(name, laptop.address, 0), laptopColor = color,
+                        )
+                    }
+                }
+                "pending" -> _ui.update { it.copy(link = LinkState.WaitingForAllow(name, color)) }
+                "denied" -> {
+                    autoConnect = false
+                    closeLink()
+                    _ui.update { it.copy(link = LinkState.Blocked(name), screen = if (it.screen == Screen.Remote) Screen.Home else it.screen) }
+                }
+            }
+        }
+
+        override fun onView(view: RemoteView) {
+            _ui.update { it.copy(view = view, online = true, clockOffset = view.serverNow - System.currentTimeMillis()) }
+        }
+
+        override fun onClosed() {
+            link = null
+            if (_ui.value.screen == Screen.Remote) {
+                // Out of range or the laptop slept: keep trying quietly while the presenter carries on.
+                _ui.update { it.copy(online = false) }
+                reconnect(laptop)
+            } else {
+                _ui.update { it.copy(link = LinkState.Failed("${laptop.label} closed the connection.")) }
+            }
+        }
+    }
+
+    private fun reconnect(laptop: NearbyLaptop) {
+        linkJob?.cancel()
+        linkJob = viewModelScope.launch {
+            var attempt = 0
+            while (isActive && _ui.value.screen == Screen.Remote && link == null) {
+                delay(if (attempt == 0) 500L else 2500L)
+                attempt++
+                val device = finder.device(laptop.address) ?: continue
+                val l = BleLink(app, device, linkListener(laptop))
+                link = l
+                if (l.open(hello())) return@launch
+                link = null
+                l.close()
+                // The laptop may have a new Bluetooth address: look for it by name again.
+                if (attempt == 4) finder.start()
+                if (attempt >= 4) finder.laptops.value.firstOrNull { it.name == laptop.name && it.address != laptop.address }?.let { moved ->
+                    finder.stop()
+                    reconnect(moved)
+                    return@launch
+                }
+            }
+        }
+    }
+
+    private fun closeLink() {
+        linkJob?.cancel()
+        linkJob = null
+        link?.close()
+        link = null
+    }
+
+    // ---------------------------------------------------------------- Wi-Fi by address (advanced)
+
     fun startScan() {
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
@@ -137,7 +298,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
                     prefs.lastLaptop = laptop
                     client = c
                     scanJob?.cancel()
-                    _ui.update { it.copy(screen = Screen.Remote, laptop = laptop, askPinFor = null, pinError = null, connecting = null, view = null) }
+                    _ui.update { it.copy(screen = Screen.Remote, laptop = laptop, laptopColor = null, askPinFor = null, pinError = null, connecting = null, view = null) }
                     listen()
                 }
                 401 -> {
@@ -166,11 +327,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
             onFail = { code ->
                 if (gen == generation) {
                     _ui.update { it.copy(online = false) }
-                    if (code == 401) {
-                        viewModelScope.launch { switchLaptop() }
-                    } else {
-                        retrySoon(gen)
-                    }
+                    if (code == 401) viewModelScope.launch { switchLaptop() } else retrySoon(gen)
                 }
             },
         )
@@ -184,43 +341,65 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun switchLaptop() {
+    private fun dropWifi() {
         generation++
         stream?.cancel()
         stream = null
         client = null
-        _ui.update { it.copy(screen = Screen.Connect, online = false, view = null, laptop = null) }
-        startScan()
+        scanJob?.cancel()
     }
 
-    // ---------- presenting ----------
+    /** Leave the current laptop and pick another one. */
+    fun switchLaptop() {
+        if (client != null) {
+            dropWifi()
+            _ui.update { it.copy(screen = Screen.Connect, online = false, view = null, laptop = null) }
+            startScan()
+            return
+        }
+        autoConnect = false
+        closeLink()
+        _ui.update { it.copy(screen = Screen.Home, online = false, view = null, laptop = null, link = LinkState.Idle) }
+        startFinding()
+    }
+
+    // ---------------------------------------------------------------- presenting
+
     fun send(cmd: String, extra: Map<String, Any?> = emptyMap()) {
         if (cmd == "next" || cmd == "back") _presses.tryEmit(cmd)
-        if (_ui.value.screen == Screen.Bluetooth) {
+        if (_ui.value.screen == Screen.Keyboard) {
             if (!bt.command(cmd, extra["slide"] as? Int)) _messages.tryEmit("Connect to your laptop first")
             return
         }
-        val c = client ?: return
+        val l = link
+        val c = client
         viewModelScope.launch {
-            c.send(cmd, extra)?.let { _messages.tryEmit(it) }
+            val error = when {
+                l != null -> l.send(cmd, extra)
+                c != null -> c.send(cmd, extra)
+                else -> "Reconnecting to the laptop…"
+            }
+            error?.let { _messages.tryEmit(it) }
         }
     }
 
     fun goTo(index: Int) = send("goto", mapOf("slide" to index))
 
-    suspend fun thumb(index: Int, key: String): ImageBitmap? = client?.thumb(index, key)
+    suspend fun thumb(index: Int, key: String): ImageBitmap? = link?.thumb(index, key) ?: client?.thumb(index, key)
 
     fun setVolumeKeys(on: Boolean) {
         prefs.volumeKeys = on
         _ui.update { it.copy(volumeKeys = on) }
     }
 
-    val onRemote get() = _ui.value.screen == Screen.Remote || (_ui.value.screen == Screen.Bluetooth && bt.isConnected)
+    val onRemote get() = _ui.value.screen == Screen.Remote || (_ui.value.screen == Screen.Keyboard && bt.isConnected)
     val volumeKeysActive get() = onRemote && _ui.value.volumeKeys
 
     override fun onCleared() {
         generation++
         stream?.cancel()
+        link?.close()
+        finder.stop()
         bt.stop()
     }
 }
