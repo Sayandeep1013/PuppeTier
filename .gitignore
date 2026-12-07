@@ -13,3 +13,7 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+
+# Windows app
+windows/**/bin/
+windows/**/obj/

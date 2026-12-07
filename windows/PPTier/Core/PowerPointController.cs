@@ -1,0 +1,299 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace PPTier.Core;
+
+public sealed class PptState
+{
+    public bool Installed;
+    public bool Running;
+    public bool HasPresentation;
+    public bool InShow;
+    public bool Ended;
+    public string? Name;
+    public string Key = "";
+    public int Total;
+    public int Slide;
+    public int ClickIndex;
+    public int ClickCount;
+    public bool Blank;
+    public string Notes = "";
+    /** Only filled when the deck changed since the caller's last known key. */
+    public List<string>? Titles;
+}
+
+/**
+ * Drives the PowerPoint that's already open on the laptop, through its automation interface.
+ * All calls run on one STA thread, the way Office expects to be talked to.
+ */
+public sealed class PowerPointController
+{
+    private readonly BlockingCollection<Action> queue = new();
+    public bool Installed { get; }
+
+    public PowerPointController()
+    {
+        Installed = CLSIDFromProgID("PowerPoint.Application", out _) == 0;
+        var t = new Thread(() => { foreach (var job in queue.GetConsumingEnumerable()) job(); })
+        {
+            IsBackground = true,
+            Name = "PowerPoint",
+        };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+    }
+
+    public Task<T> Invoke<T>(Func<T> work)
+    {
+        var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        queue.Add(() =>
+        {
+            try { tcs.SetResult(work()); }
+            catch (Exception e) { tcs.SetException(e); }
+            finally
+            {
+                // Let go of PowerPoint's objects right away, so closing PowerPoint really closes it.
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        });
+        return tcs.Task;
+    }
+
+    // ---------------------------------------------------------------- reading
+
+    public PptState ReadState(string knownKey)
+    {
+        var s = new PptState { Installed = Installed };
+        dynamic? app = Active();
+        if (app == null) return s;
+        s.Running = true;
+        try
+        {
+            if ((int)app.Presentations.Count == 0) return s;
+            s.HasPresentation = true;
+            dynamic pres;
+            dynamic? view = null;
+            if ((int)app.SlideShowWindows.Count > 0)
+            {
+                dynamic win = app.SlideShowWindows.Item(1);
+                view = win.View;
+                pres = win.Presentation;
+                s.InShow = true;
+            }
+            else
+            {
+                pres = app.ActivePresentation;
+            }
+            string fullName = pres.FullName;
+            s.Name = pres.Name;
+            s.Total = pres.Slides.Count;
+            s.Key = KeyFor(fullName, s.Total);
+
+            if (view != null)
+            {
+                int state = view.State;
+                s.Blank = state == 3 || state == 4; // black or white screen
+                s.Ended = state == 5;
+                if (s.Ended) s.Slide = s.Total;
+                else
+                {
+                    s.Slide = view.Slide.SlideIndex;
+                    s.ClickIndex = view.GetClickIndex();
+                    s.ClickCount = view.GetClickCount();
+                }
+            }
+            else
+            {
+                s.Slide = EditingSlide(app);
+            }
+
+            if (s.Slide >= 1 && s.Slide <= s.Total) s.Notes = NotesOf(pres.Slides.Item(s.Slide));
+            if (s.Key != knownKey)
+            {
+                s.Titles = new List<string>();
+                for (int i = 1; i <= s.Total; i++) s.Titles.Add(TitleOf(pres.Slides.Item(i), i));
+            }
+        }
+        catch
+        {
+            // PowerPoint is busy (a dialog is open, or it's mid-edit). Report what we have.
+        }
+        return s;
+    }
+
+    private static int EditingSlide(dynamic app)
+    {
+        try { return (int)app.ActiveWindow.View.Slide.SlideIndex; }
+        catch { return 1; }
+    }
+
+    private static string TitleOf(dynamic slide, int index)
+    {
+        try
+        {
+            dynamic shapes = slide.Shapes;
+            if ((int)shapes.HasTitle != 0)
+            {
+                string t = shapes.Title.TextFrame.TextRange.Text;
+                if (!string.IsNullOrWhiteSpace(t)) return Clean(t);
+            }
+            int n = shapes.Count;
+            for (int i = 1; i <= n; i++)
+            {
+                dynamic sh = shapes.Item(i);
+                if ((int)sh.HasTextFrame == 0) continue;
+                string t = sh.TextFrame.TextRange.Text;
+                if (!string.IsNullOrWhiteSpace(t)) return Clean(t);
+            }
+        }
+        catch { }
+        return $"Slide {index}";
+    }
+
+    private static string NotesOf(dynamic slide)
+    {
+        try
+        {
+            dynamic shapes = slide.NotesPage.Shapes;
+            int n = shapes.Count;
+            for (int i = 1; i <= n; i++)
+            {
+                dynamic sh = shapes.Item(i);
+                if ((int)sh.Type != 14) continue;                    // msoPlaceholder
+                if ((int)sh.PlaceholderFormat.Type != 2) continue;   // ppPlaceholderBody: the notes text
+                if ((int)sh.HasTextFrame == 0) continue;
+                string t = sh.TextFrame.TextRange.Text;
+                return t.Replace("\r", "\n").Trim();
+            }
+        }
+        catch { }
+        return "";
+    }
+
+    private static string Clean(string s)
+    {
+        s = s.Replace('\r', ' ').Replace('\n', ' ').Replace('\v', ' ').Trim();
+        return s.Length > 80 ? s[..80] + "…" : s;
+    }
+
+    private static string KeyFor(string fullName, int total)
+    {
+        long stamp = 0;
+        try { if (File.Exists(fullName)) stamp = File.GetLastWriteTimeUtc(fullName).Ticks; } catch { }
+        var hash = MD5.HashData(Encoding.UTF8.GetBytes($"{fullName}|{total}|{stamp}"));
+        return Convert.ToHexString(hash)[..12].ToLowerInvariant();
+    }
+
+    // ---------------------------------------------------------------- slide pictures
+
+    public byte[]? Thumb(int index, string key)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "PPTier", "thumbs", key);
+        var file = Path.Combine(folder, $"{index + 1}.jpg");
+        if (File.Exists(file)) return File.ReadAllBytes(file);
+        dynamic? app = Active();
+        if (app == null) return null;
+        try
+        {
+            if ((int)app.Presentations.Count == 0) return null;
+            dynamic pres = (int)app.SlideShowWindows.Count > 0 ? app.SlideShowWindows.Item(1).Presentation : app.ActivePresentation;
+            int total = pres.Slides.Count;
+            if (KeyFor((string)pres.FullName, total) != key || index < 0 || index >= total) return null;
+            double w = pres.PageSetup.SlideWidth, h = pres.PageSetup.SlideHeight;
+            Directory.CreateDirectory(folder);
+            pres.Slides.Item(index + 1).Export(file, "JPG", 320, (int)Math.Round(320 * h / w));
+            return File.Exists(file) ? File.ReadAllBytes(file) : null;
+        }
+        catch { return null; }
+    }
+
+    // ---------------------------------------------------------------- commands
+
+    /** Runs one presenter command. Returns null on success, or a short message for the phone. */
+    public string? Command(string cmd, int? slide)
+    {
+        dynamic? app = Active();
+        if (app == null) return "Open PowerPoint and your presentation on the laptop first.";
+        try
+        {
+            if ((int)app.Presentations.Count == 0) return "Open your presentation in PowerPoint first.";
+            bool inShow = (int)app.SlideShowWindows.Count > 0;
+            dynamic? view = inShow ? app.SlideShowWindows.Item(1).View : null;
+
+            switch (cmd)
+            {
+                case "start":
+                    if (view != null) { view.GotoSlide(1); return null; }
+                    RunShow(app, 1);
+                    return null;
+                case "startHere":
+                    if (view != null) return null;
+                    RunShow(app, EditingSlide(app));
+                    return null;
+                case "goto":
+                    if (slide == null) return null;
+                    if (view == null) { RunShow(app, slide.Value + 1); return null; }
+                    view.GotoSlide(slide.Value + 1);
+                    return null;
+            }
+
+            if (view == null) return "Start the slideshow first (tap Start on the phone).";
+            switch (cmd)
+            {
+                case "next": view.Next(); break;
+                case "back": view.Previous(); break;
+                case "reset": view.GotoSlide(1); break;
+                case "stop": view.Exit(); break;
+                case "blank":
+                    int state = view.State;
+                    view.State = state == 3 ? 1 : 3;
+                    break;
+            }
+            return null;
+        }
+        catch (COMException)
+        {
+            return "PowerPoint is busy. Close any open dialog on the laptop and try again.";
+        }
+    }
+
+    private static void RunShow(dynamic app, int fromSlide)
+    {
+        dynamic pres = app.ActivePresentation;
+        dynamic settings = pres.SlideShowSettings;
+        int total = pres.Slides.Count;
+        if (fromSlide <= 1)
+        {
+            settings.RangeType = 1; // ppShowAll
+        }
+        else
+        {
+            settings.RangeType = 2; // ppShowSlideRange
+            settings.StartingSlide = Math.Clamp(fromSlide, 1, total);
+            settings.EndingSlide = total;
+        }
+        settings.Run();
+    }
+
+    // ---------------------------------------------------------------- COM plumbing
+
+    private static object? Active()
+    {
+        if (CLSIDFromProgID("PowerPoint.Application", out var clsid) != 0) return null;
+        return GetActiveObject(ref clsid, IntPtr.Zero, out var obj) == 0 ? obj : null;
+    }
+
+    [DllImport("ole32.dll", CharSet = CharSet.Unicode)]
+    private static extern int CLSIDFromProgID(string progId, out Guid clsid);
+
+    [DllImport("oleaut32.dll")]
+    private static extern int GetActiveObject(ref Guid rclsid, IntPtr reserved, [MarshalAs(UnmanagedType.IUnknown)] out object? ppunk);
+}
