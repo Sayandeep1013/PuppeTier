@@ -10,10 +10,10 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>PPTier</AssemblyName>
+    <AssemblyName>PuppeTier</AssemblyName>
     <RootNamespace>PPTier</RootNamespace>
     <ApplicationIcon>Assets\pptier.ico</ApplicationIcon>
-    <Product>PPTier for Windows</Product>
+    <Product>PuppeTier for Windows</Product>
     <Description>Control your slides from your phone</Description>
     <Version>1.0.0</Version>
 

@@ -133,12 +133,12 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
         when (status) {
             Status.Unsupported -> InfoCard(
                 "This phone can't act as a Bluetooth clicker.",
-                "You can still control slides with PPTier for Windows over Wi-Fi.",
-                action = "Use PPTier for Windows", onAction = vm::openHome,
+                "You can still control slides with PuppeTier for Windows over Wi-Fi.",
+                action = "Use PuppeTier for Windows", onAction = vm::openHome,
             )
             Status.NeedsPermission -> InfoCard(
                 "Allow nearby devices",
-                "PPTier uses Bluetooth to find your laptop and work as its clicker.",
+                "PuppeTier uses Bluetooth to find your laptop and work as its clicker.",
                 action = "Allow", onAction = { permission.launch(vm.bt.permissions()) },
             )
             Status.BluetoothOff -> InfoCard(
@@ -178,7 +178,7 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
                 Icon(painterResource(R.drawable.ic_laptop), null, tint = colors.primary)
                 Column(Modifier.weight(1f)) {
                     Text("Want slide pictures and notes?", style = MaterialTheme.typography.titleSmall)
-                    Text("Use PPTier for Windows", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    Text("Use PuppeTier for Windows", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
                 Icon(painterResource(R.drawable.ic_next), null, tint = colors.onSurfaceVariant)
             }
@@ -197,7 +197,7 @@ private fun ConnectNew(bt: BluetoothKeyboard, status: Status, onCancel: (() -> U
     val pairing = status as? Status.Pairing
     val connecting = status as? Status.Connecting
 
-    // While this screen is open: look for laptops, and show up on them as "PPTier · Red Tomato".
+    // While this screen is open: look for laptops, and show up on them as "PuppeTier · Red Tomato".
     DisposableEffect(Unit) {
         bt.beginPairing()
         bt.startScan()
@@ -258,7 +258,7 @@ private fun FromLaptop(bt: BluetoothKeyboard, visibleName: String, onBack: () ->
             }) { Text("Make visible") }
         }
         Step(3, "Click “$visibleName” on the laptop", "Accept the code on both screens. It's the same number.")
-        Step(4, "Done", "PPTier connects by itself, and reconnects automatically next time.")
+        Step(4, "Done", "PuppeTier connects by itself, and reconnects automatically next time.")
         TextButton(onClick = onBack) { Text("Back to finding the laptop from this phone") }
     }
 }
@@ -373,7 +373,7 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
                         )
                         HorizontalDivider()
                         DropdownMenuItem(text = { Text("Disconnect") }, onClick = { menu = false; vm.bt.disconnect() })
-                        DropdownMenuItem(text = { Text("Use PPTier for Windows") }, onClick = { menu = false; vm.bt.disconnect(); vm.openHome() })
+                        DropdownMenuItem(text = { Text("Use PuppeTier for Windows") }, onClick = { menu = false; vm.bt.disconnect(); vm.openHome() })
                     }
                 }
             }

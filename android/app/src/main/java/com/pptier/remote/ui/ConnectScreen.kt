@@ -91,11 +91,11 @@ fun ConnectScreen(
             }
         }
         item {
-            Text("PPTier for Windows", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+            Text("PuppeTier for Windows", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
         }
         item {
             Text(
-                "Open PPTier on your laptop for slide pictures, notes and interactive slides. Keep both on the same Wi-Fi, or connect the laptop to this phone's hotspot.",
+                "Open PuppeTier on your laptop for slide pictures, notes and interactive slides. Keep both on the same Wi-Fi, or connect the laptop to this phone's hotspot.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,

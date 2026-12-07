@@ -23,7 +23,7 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
-        // Only one PPTier at a time: a second double-click just brings the window back.
+        // Only one PuppeTier at a time: a second double-click just brings the window back.
         single = new Mutex(true, "PPTier.Windows.SingleInstance", out bool first);
         showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "PPTier.Windows.Show");
         if (!first)
@@ -41,18 +41,18 @@ public partial class App : System.Windows.Application
         tray = new Forms.NotifyIcon
         {
             Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application,
-            Text = $"PPTier · {Settings.Name}",
+            Text = $"PuppeTier · {Settings.Name}",
             Visible = true,
             ContextMenuStrip = new Forms.ContextMenuStrip(),
         };
-        tray.ContextMenuStrip.Items.Add("Open PPTier", null, (_, _) => ShowWindow());
+        tray.ContextMenuStrip.Items.Add("Open PuppeTier", null, (_, _) => ShowWindow());
         tray.ContextMenuStrip.Items.Add("Quit", null, (_, _) => Quit());
         tray.MouseClick += (_, a) => { if (a.Button == Forms.MouseButtons.Left) ShowWindow(); };
 
         Ble.ApprovalNeeded += phone => Dispatcher.Invoke(() =>
         {
             ShowWindow();
-            tray.ShowBalloonTip(5000, "PPTier", $"{phone.Name} wants to control your slides.", Forms.ToolTipIcon.Info);
+            tray.ShowBalloonTip(5000, "PuppeTier", $"{phone.Name} wants to control your slides.", Forms.ToolTipIcon.Info);
         });
 
         window = new MainWindow(this);
@@ -73,13 +73,13 @@ public partial class App : System.Windows.Application
         window.Focus();
     }
 
-    /** Closing the window keeps PPTier in the tray, so the phone stays connected. */
+    /** Closing the window keeps PuppeTier in the tray, so the phone stays connected. */
     public void HideToTray()
     {
         window?.Hide();
         if (!Settings.TrayTipShown && tray != null)
         {
-            tray.ShowBalloonTip(4000, "PPTier is still running", "Your phone stays connected. Find PPTier here in the tray.", Forms.ToolTipIcon.Info);
+            tray.ShowBalloonTip(4000, "PuppeTier is still running", "Your phone stays connected. Find PuppeTier here in the tray.", Forms.ToolTipIcon.Info);
             Settings.TrayTipShown = true;
             Settings.Save();
         }

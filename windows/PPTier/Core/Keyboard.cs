@@ -7,7 +7,7 @@ using System.Threading;
 
 namespace PPTier.Core;
 
-/** The window the presenter is working in (their slides), ignoring PPTier's own window. */
+/** The window the presenter is working in (their slides), ignoring PuppeTier's own window. */
 public sealed class ForegroundTracker
 {
     public IntPtr Target { get; private set; }
@@ -18,6 +18,19 @@ public sealed class ForegroundTracker
 
     private static readonly string[] Browsers = { "chrome", "msedge", "firefox", "zen", "brave", "opera", "vivaldi", "arc", "librewolf", "waterfox", "iexplore" };
     public bool IsBrowser => Process != null && Array.Exists(Browsers, b => string.Equals(b, Process, StringComparison.OrdinalIgnoreCase));
+
+    // PDF viewers and slide apps that take the usual presentation keys.
+    private static readonly string[] Viewers = { "Acrobat", "AcroRd32", "SumatraPDF", "FoxitPDFReader", "FoxitPhantomPDF", "PDFXEdit", "Canva", "Prezi", "Pitch" };
+    /** The presenter is in a browser or PDF viewer, so they're probably presenting from there. */
+    public bool IsPresentingElsewhere => IsBrowser || (Process != null && Array.Exists(Viewers, v => string.Equals(v, Process, StringComparison.OrdinalIgnoreCase)));
+
+    /** Is the window in front this slides program? */
+    public bool Is(string appName) => appName switch
+    {
+        "PowerPoint" => IsPowerPoint,
+        "LibreOffice Impress" => string.Equals(Process, "soffice.bin", StringComparison.OrdinalIgnoreCase) || string.Equals(Process, "soffice", StringComparison.OrdinalIgnoreCase),
+        _ => false,
+    };
 
     private readonly ConcurrentDictionary<uint, (string process, string app)> names = new();
     private static readonly string[] ShellClasses = { "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "NotifyIconOverflowWindow", "XamlExplorerHostIslandWindow" };
@@ -42,7 +55,7 @@ public sealed class ForegroundTracker
 
     private void RefreshTitle() { if (Target != IntPtr.Zero) Title = TextOf(Target); }
 
-    /** Before pressing keys: if PPTier's own window is in front, hand the focus back to the slides. */
+    /** Before pressing keys: if PuppeTier's own window is in front, hand the focus back to the slides. */
     public void FocusTarget()
     {
         var h = GetForegroundWindow();

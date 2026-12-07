@@ -17,7 +17,7 @@ public sealed class PhoneRecord
     public DateTime LastSeen { get; set; }
 }
 
-/** Everything PPTier remembers, in %APPDATA%\PPTier\settings.json. */
+/** Everything PuppeTier remembers, in %APPDATA%\PuppeTier\settings.json. */
 public sealed class Settings
 {
     public string Name { get; set; } = "";
@@ -27,11 +27,12 @@ public sealed class Settings
     public List<PhoneRecord> Phones { get; set; } = new();
 
     private static readonly object Gate = new();
-    private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PPTier");
+    private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PuppeTier");
     private static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static Settings Load()
     {
+        MoveFromOldName();
         Settings s;
         try { s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings(); }
         catch { s = new Settings(); }
@@ -44,6 +45,27 @@ public sealed class Settings
         }
         s.Color = FriendlyName.ColorOf(s.Name) ?? s.Color;
         return s;
+    }
+
+    /** The app used to be called PPTier: keep its name and its allowed phones. */
+    private static void MoveFromOldName()
+    {
+        try
+        {
+            var old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PPTier", "settings.json");
+            if (!File.Exists(FilePath) && File.Exists(old))
+            {
+                Directory.CreateDirectory(Folder);
+                File.Copy(old, FilePath);
+            }
+            using var k = Registry.CurrentUser.OpenSubKey(RunKey, true);
+            if (k?.GetValue("PPTier") is string)
+            {
+                k.DeleteValue("PPTier", false);
+                k.SetValue("PuppeTier", $"\"{Environment.ProcessPath}\" --tray");
+            }
+        }
+        catch { }
     }
 
     public void Save()
@@ -83,13 +105,13 @@ public sealed class Settings
         get
         {
             using var k = Registry.CurrentUser.OpenSubKey(RunKey);
-            return k?.GetValue("PPTier") is string;
+            return k?.GetValue("PuppeTier") is string;
         }
         set
         {
             using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (value) k.SetValue("PPTier", $"\"{Environment.ProcessPath}\" --tray");
-            else k.DeleteValue("PPTier", false);
+            if (value) k.SetValue("PuppeTier", $"\"{Environment.ProcessPath}\" --tray");
+            else k.DeleteValue("PuppeTier", false);
         }
     }
 }

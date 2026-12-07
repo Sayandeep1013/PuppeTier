@@ -32,8 +32,12 @@ public partial class MainWindow : FluentWindow
         color = (Color)ColorConverter.ConvertFromString(app.Settings.Color);
         NameText.Text = app.Settings.Name;
         NameText.Foreground = new SolidColorBrush(color);
-        HowText.Text = $"Open PPTier on your phone and tap “{app.Settings.Name}”. No Wi-Fi or pairing needed.";
-        ApprovalCard.BorderBrush = new SolidColorBrush(color);
+        Step2Text.Text = $"Open it and tap “{app.Settings.Name}”";
+        var accent = new SolidColorBrush(color);
+        foreach (var badge in new[] { Step1, Step2, Step3, ApprovalBadge }) badge.Background = accent;
+        ApprovalCard.BorderBrush = accent;
+        var version = typeof(MainWindow).Assembly.GetName().Version;
+        FooterText.Text = $"Version {version?.ToString(3)} · Bluetooth, no Wi-Fi needed";
         BuildHero();
 
         StartupToggle.IsChecked = Settings.StartsWithWindows;
@@ -71,7 +75,7 @@ public partial class MainWindow : FluentWindow
         var view = app.Presenter.Current?.Fields;
         bool slidesReady = view != null && view.TryGetValue("ready", out var r) && r is true;
         SlidesDot.Fill = new SolidColorBrush(slidesReady ? Color.FromRgb(0x2F, 0xB3, 0x4A) : Color.FromRgb(0x8A, 0x8A, 0x8A));
-        Ripple.Visibility = app.Ble.Ready ? Visibility.Visible : Visibility.Hidden;
+        Ripple.Visibility = Ripple2.Visibility = app.Ble.Ready ? Visibility.Visible : Visibility.Hidden;
 
         var phones = app.Ble.Phones;
         asking = phones.FirstOrDefault(p => p.Pending);
@@ -91,6 +95,17 @@ public partial class MainWindow : FluentWindow
         }
 
         int connected = phones.Count(p => p.Authed);
+        var live = phones.FirstOrDefault(p => p.Authed);
+        (ReadyText.Text, ReadyDot.Fill) = connected switch
+        {
+            _ when !app.Ble.Ready => ("Not visible to phones yet", (Brush)new SolidColorBrush(Color.FromRgb(0xF2, 0xA0, 0x1D))),
+            0 => ("Ready · phones nearby can see this laptop", new SolidColorBrush(Color.FromRgb(0x2F, 0xB3, 0x4A))),
+            1 => ($"Connected to {live!.Name}", new SolidColorBrush(Color.FromRgb(0x2F, 0xB3, 0x4A))),
+            _ => ($"{connected} phones connected", new SolidColorBrush(Color.FromRgb(0x2F, 0xB3, 0x4A))),
+        };
+        // The how-to steps are for the first time; once a phone is allowed they only take up room.
+        var steps = app.Settings.Phones.Any(p => p.Allowed) ? Visibility.Collapsed : Visibility.Visible;
+        ConnectHeader.Visibility = StepsCard.Visibility = steps;
         if (connected > connectedCount) Celebrate();
         connectedCount = connected;
         HeroGlyph.Text = connected > 0 ? "" : ""; // phone + laptop when linked, laptop alone otherwise
@@ -109,7 +124,7 @@ public partial class MainWindow : FluentWindow
             AddPhoneRow(r.Name, r.Device, r.Allowed ? $"Allowed · last seen {r.LastSeen:d MMM, HH:mm}" : "Blocked", r.Id, false);
 
         if (PhonesPanel.Children.Count == 0)
-            PhonesPanel.Children.Add(new TextBlock { Text = "No phones yet. Open PPTier on your phone to connect.", Style = (Style)FindResource("Secondary") });
+            PhonesPanel.Children.Add(new TextBlock { Text = "No phones yet. Open PuppeTier on your phone to connect.", Style = (Style)FindResource("Secondary") });
     }
 
     private void AddPhoneRow(string name, string device, string status, string? id, bool live)
@@ -170,7 +185,7 @@ public partial class MainWindow : FluentWindow
         BackShape.Fill = new SolidColorBrush(Color.FromArgb(0x38, color.R, color.G, color.B));
         FrontShape.Data = Cookie(9, 0.065);
         FrontShape.Fill = new LinearGradientBrush(Lighten(color, 0.18), color, new Point(0.2, 0), new Point(0.8, 1));
-        Ripple.Stroke = new SolidColorBrush(Color.FromArgb(0x90, color.R, color.G, color.B));
+        Ripple.Stroke = Ripple2.Stroke = new SolidColorBrush(Color.FromArgb(0x90, color.R, color.G, color.B));
         if (!Motion) return;
 
         // Slow, quiet motion: the shapes turn against each other and the front one breathes.
@@ -188,6 +203,11 @@ public partial class MainWindow : FluentWindow
         RippleScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
         RippleScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
         Ripple.BeginAnimation(OpacityProperty, new DoubleAnimation(0.8, 0, TimeSpan.FromSeconds(2.8)) { RepeatBehavior = RepeatBehavior.Forever });
+        // A second ring, half a beat behind, so the signal reads as continuous.
+        var late = TimeSpan.FromSeconds(1.4);
+        RippleScale2.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.55, 1.0, TimeSpan.FromSeconds(2.8)) { BeginTime = late, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        RippleScale2.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.55, 1.0, TimeSpan.FromSeconds(2.8)) { BeginTime = late, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        Ripple2.BeginAnimation(OpacityProperty, new DoubleAnimation(0.8, 0, TimeSpan.FromSeconds(2.8)) { BeginTime = late, RepeatBehavior = RepeatBehavior.Forever });
     }
 
     /** A phone just connected: a springy little bounce. */

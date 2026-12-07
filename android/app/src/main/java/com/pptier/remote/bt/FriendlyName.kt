@@ -7,7 +7,7 @@ import kotlin.random.Random
 /** A LocalSend-style identity for this phone: "Red Tomato", "Golden Mango"… picked once, kept forever. */
 data class FriendlyName(val colorWord: String, val produce: String) {
     val text get() = "$colorWord $produce"
-    val bluetoothName get() = "PPTier · $text"
+    val bluetoothName get() = "PuppeTier · $text"
     val color: Color get() = COLORS[colorWord] ?: Color(0xFF7C6CF2)
 
     companion object {

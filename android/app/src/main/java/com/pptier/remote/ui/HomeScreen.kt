@@ -70,7 +70,7 @@ internal fun hexColor(hex: String?): Color? =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
 
 /**
- * The first screen: this phone's name, and the laptops nearby that run PPTier for Windows.
+ * The first screen: this phone's name, and the laptops nearby that run PuppeTier for Windows.
  * Tap one to connect. No pairing, no Wi-Fi.
  */
 @Composable
@@ -138,7 +138,7 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
         when {
             !allowed -> InfoCard(
                 "Allow nearby devices",
-                "PPTier uses Bluetooth to find your laptop. It never uses your location.",
+                "PuppeTier uses Bluetooth to find your laptop. It never uses your location.",
                 action = "Allow", onAction = { permission.launch(vm.bt.permissions()) },
             )
             !bluetoothOn -> InfoCard(
@@ -172,7 +172,7 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             LoadingIndicator(Modifier.size(36.dp))
-                            Text("Looking for laptops with PPTier…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                            Text("Looking for laptops with PuppeTier…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                         }
                     }
                 }
@@ -186,7 +186,7 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Icon(painterResource(R.drawable.ic_bluetooth), null, tint = colors.primary)
                         Column(Modifier.weight(1f)) {
-                            Text("Laptop without PPTier?", style = MaterialTheme.typography.titleSmall)
+                            Text("Laptop without PuppeTier?", style = MaterialTheme.typography.titleSmall)
                             Text("Use this phone as a Bluetooth keyboard instead", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                         }
                         Icon(painterResource(R.drawable.ic_next), null, tint = colors.onSurfaceVariant)
@@ -240,7 +240,7 @@ private fun LinkCard(state: LinkState, phoneName: String, onCancel: () -> Unit) 
         }
         is LinkState.Blocked -> InfoCard(
             "${state.laptop} said no",
-            "Someone clicked Block on the laptop. To try again, open PPTier on the laptop and click Forget next to $phoneName.",
+            "Someone clicked Block on the laptop. To try again, open PuppeTier on the laptop and click Forget next to $phoneName.",
             action = "OK", onAction = onCancel,
         )
         is LinkState.Failed -> InfoCard("That didn't work", state.message, action = "OK", onAction = onCancel)
@@ -289,7 +289,7 @@ private fun HowToCard() {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Don't see your laptop?", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Open PPTier on the laptop and make sure its Bluetooth is on. It shows up here by itself: no pairing, no Wi-Fi.",
+                "Open PuppeTier on the laptop and make sure its Bluetooth is on. It shows up here by itself: no pairing, no Wi-Fi.",
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
             )
         }

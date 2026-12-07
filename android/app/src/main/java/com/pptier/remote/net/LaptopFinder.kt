@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** A laptop running PPTier for Windows, found over Bluetooth. */
+/** A laptop running PuppeTier for Windows, found over Bluetooth. */
 data class NearbyLaptop(
     val address: String,
     /** The laptop's friendly name, e.g. "Blue Kiwi". Null until it has been read. */
@@ -27,10 +27,10 @@ data class NearbyLaptop(
     /** The Windows computer name, e.g. "REIN". */
     val pc: String?,
 ) {
-    val label get() = name ?: "Laptop with PPTier"
+    val label get() = name ?: "Laptop with PuppeTier"
 }
 
-/** Looks for laptops running PPTier for Windows while the home screen is open. */
+/** Looks for laptops running PuppeTier for Windows while the home screen is open. */
 @SuppressLint("MissingPermission") // started only after Bluetooth permissions are granted
 class LaptopFinder(private val context: Context, private val scope: CoroutineScope) {
     private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -62,7 +62,7 @@ class LaptopFinder(private val context: Context, private val scope: CoroutineSco
         running = true
         _searching.value = true
         jobs = listOf(
-            // A laptop that hasn't advertised for a while has gone (closed PPTier, walked away).
+            // A laptop that hasn't advertised for a while has gone (closed PuppeTier, walked away).
             scope.launch {
                 while (true) {
                     delay(2000)

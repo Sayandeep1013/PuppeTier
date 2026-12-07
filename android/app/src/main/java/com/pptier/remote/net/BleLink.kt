@@ -27,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The phone side of the link to PPTier for Windows: Bluetooth Low Energy, no pairing, no Wi-Fi.
+ * The phone side of the link to PuppeTier for Windows: Bluetooth Low Energy, no pairing, no Wi-Fi.
  * Protocol: docs/specs/windows-app.md.
  */
 @SuppressLint("MissingPermission") // callers check Bluetooth permissions first
@@ -58,7 +58,7 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
     private var skipping = false
     private var slides: JSONArray? = null
 
-    /** When the laptop last said anything. It pings every 3 s, so long silence means PPTier quit or went out of range. */
+    /** When the laptop last said anything. It pings every 3 s, so long silence means PuppeTier quit or went out of range. */
     @Volatile var lastHeard = 0L
         private set
 
@@ -94,7 +94,7 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
         if (withTimeoutOrNull(12_000) { linked.await() } != true) return false
         val g = gatt ?: return false
-        // Android remembers a device's service layout. When PPTier restarts on the laptop the layout changes,
+        // Android remembers a device's service layout. When PuppeTier restarts on the laptop the layout changes,
         // and writes would go to slots that no longer exist. Forget it and look again every time.
         runCatching { BluetoothGatt::class.java.getMethod("refresh").invoke(g) }
         kotlinx.coroutines.delay(150)

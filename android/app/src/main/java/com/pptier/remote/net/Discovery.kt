@@ -10,7 +10,7 @@ import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 
 /**
- * Finds laptops running the PPTier helper: the phone shouts "PPTIER_DISCOVER" to the whole Wi-Fi,
+ * Finds laptops running the PuppeTier helper: the phone shouts "PPTIER_DISCOVER" to the whole Wi-Fi,
  * and every laptop running the helper answers with its name.
  */
 object Discovery {

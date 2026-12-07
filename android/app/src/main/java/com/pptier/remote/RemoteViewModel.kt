@@ -27,10 +27,10 @@ import kotlinx.coroutines.launch
 import okhttp3.sse.EventSource
 import org.json.JSONObject
 
-/** Home: laptops with PPTier nearby. Keyboard: phone as a Bluetooth keyboard. Connect: Wi-Fi by address. */
+/** Home: laptops with PuppeTier nearby. Keyboard: phone as a Bluetooth keyboard. Connect: Wi-Fi by address. */
 enum class Screen { Home, Keyboard, Connect, Remote }
 
-/** Where we are in connecting to a laptop with PPTier for Windows. */
+/** Where we are in connecting to a laptop with PuppeTier for Windows. */
 sealed interface LinkState {
     data object Idle : LinkState
     data class Connecting(val laptop: String) : LinkState
@@ -41,7 +41,7 @@ sealed interface LinkState {
 
 data class UiState(
     val screen: Screen = Screen.Home,
-    // Home (PPTier for Windows over Bluetooth)
+    // Home (PuppeTier for Windows over Bluetooth)
     val nearby: List<NearbyLaptop> = emptyList(),
     val link: LinkState = LinkState.Idle,
     // Wi-Fi by address
@@ -75,7 +75,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Bluetooth keyboard mode: works with any laptop, nothing to install. */
     val bt = BluetoothKeyboard(app)
 
-    /** Finds laptops running PPTier for Windows. */
+    /** Finds laptops running PuppeTier for Windows. */
     val finder = LaptopFinder(app, viewModelScope)
 
     // Wi-Fi by address (the Node helper)
@@ -85,7 +85,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
     private var scanJob: Job? = null
     private var retryJob: Job? = null
 
-    // Bluetooth link to PPTier for Windows
+    // Bluetooth link to PuppeTier for Windows
     private var link: BleLink? = null
     private var linkJob: Job? = null
     private var autoConnect = true
@@ -140,7 +140,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         startScan()
     }
 
-    // ---------------------------------------------------------------- PPTier for Windows, over Bluetooth
+    // ---------------------------------------------------------------- PuppeTier for Windows, over Bluetooth
 
     /** Called whenever Home is shown or comes back to the front. */
     fun startFinding() {
@@ -161,7 +161,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
                 if (link === l) {
                     link = null
                     autoConnect = false
-                    _ui.update { it.copy(link = LinkState.Failed("Couldn't connect to ${laptop.label}. Is PPTier open on it?")) }
+                    _ui.update { it.copy(link = LinkState.Failed("Couldn't connect to ${laptop.label}. Is PuppeTier open on it?")) }
                 }
                 return@launch
             }
@@ -170,7 +170,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
             if (link === l && _ui.value.link is LinkState.Connecting) {
                 closeLink()
                 autoConnect = false
-                _ui.update { it.copy(link = LinkState.Failed("${laptop.label} didn't answer. Quit PPTier on the laptop (tray icon → Quit), open it again, then retry.")) }
+                _ui.update { it.copy(link = LinkState.Failed("${laptop.label} didn't answer. Quit PuppeTier on the laptop (tray icon → Quit), open it again, then retry.")) }
             }
         }
     }
@@ -229,7 +229,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Notices a laptop that went quiet (PPTier quit, laptop asleep) even when Bluetooth itself still looks connected. */
+    /** Notices a laptop that went quiet (PuppeTier quit, laptop asleep) even when Bluetooth itself still looks connected. */
     private var watchdog: Job? = null
 
     private fun watch(laptop: NearbyLaptop) {

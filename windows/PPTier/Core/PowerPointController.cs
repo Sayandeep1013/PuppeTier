@@ -29,12 +29,24 @@ public sealed class PptState
     public List<string>? Titles;
 }
 
+/** A slideshow program the laptop app can drive directly: PowerPoint or LibreOffice Impress. */
+public interface ISlidesApp
+{
+    string AppName { get; }
+    bool Installed { get; }
+    Task<T> Invoke<T>(Func<T> work);
+    PptState ReadState(string knownKey);
+    byte[]? Thumb(int index, string key);
+    string? Command(string cmd, int? slide);
+}
+
 /**
  * Drives the PowerPoint that's already open on the laptop, through its automation interface.
  * All calls run on one STA thread, the way Office expects to be talked to.
  */
-public sealed class PowerPointController
+public sealed class PowerPointController : ISlidesApp
 {
+    public string AppName => "PowerPoint";
     private readonly BlockingCollection<Action> queue = new();
     public bool Installed { get; }
 
@@ -196,7 +208,7 @@ public sealed class PowerPointController
 
     public byte[]? Thumb(int index, string key)
     {
-        var folder = Path.Combine(Path.GetTempPath(), "PPTier", "thumbs", key);
+        var folder = Path.Combine(Path.GetTempPath(), "PuppeTier", "thumbs", key);
         var file = Path.Combine(folder, $"{index + 1}.jpg");
         if (File.Exists(file)) return File.ReadAllBytes(file);
         dynamic? app = Active();

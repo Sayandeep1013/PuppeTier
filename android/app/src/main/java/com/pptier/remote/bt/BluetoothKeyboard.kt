@@ -55,7 +55,7 @@ class BluetoothKeyboard(private val context: Context) {
     private val _status = MutableStateFlow<Status>(Status.Starting)
     val status: StateFlow<Status> = _status.asStateFlow()
 
-    /** Laptops this phone already knows: paired computers, plus anything that has connected to PPTier before. */
+    /** Laptops this phone already knows: paired computers, plus anything that has connected to PuppeTier before. */
     private val _hosts = MutableStateFlow<List<Host>>(emptyList())
     val hosts: StateFlow<List<Host>> = _hosts.asStateFlow()
 
@@ -140,7 +140,7 @@ class BluetoothKeyboard(private val context: Context) {
 
     // ---------------------------------------------------------------- pairing session
 
-    /** Pairing screen opened: show up on the laptop as "PPTier · Red Tomato" for a few minutes. */
+    /** Pairing screen opened: show up on the laptop as "PuppeTier · Red Tomato" for a few minutes. */
     fun beginPairing() {
         if (!hasPermission()) return
         val a = adapter ?: return
@@ -281,7 +281,7 @@ class BluetoothKeyboard(private val context: Context) {
     @RequiresApi(Build.VERSION_CODES.P)
     private fun register() {
         val sdp = BluetoothHidDeviceAppSdpSettings(
-            "PPTier Remote", "Presentation remote", "PPTier",
+            "PuppeTier Remote", "Presentation remote", "PuppeTier",
             BluetoothHidDevice.SUBCLASS1_KEYBOARD, KEYBOARD_DESCRIPTOR,
         )
         val ok = runCatching { hid?.registerApp(sdp, null, null, io, callback) ?: false }.getOrDefault(false)

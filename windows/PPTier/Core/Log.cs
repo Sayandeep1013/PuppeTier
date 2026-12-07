@@ -3,11 +3,11 @@ using System.IO;
 
 namespace PPTier.Core;
 
-/** A small rolling log in %LOCALAPPDATA%\PPTier\pptier.log, for "it didn't connect" support questions. */
+/** A small rolling log in %LOCALAPPDATA%\PuppeTier\pptier.log, for "it didn't connect" support questions. */
 public static class Log
 {
     private static readonly object Gate = new();
-    private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PPTier");
+    private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PuppeTier");
     public static readonly string FilePath = Path.Combine(Folder, "pptier.log");
 
     public static void Write(string message)

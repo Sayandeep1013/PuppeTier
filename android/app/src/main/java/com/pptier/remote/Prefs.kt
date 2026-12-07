@@ -23,7 +23,7 @@ class Prefs(context: Context) {
     fun savePin(host: String, pin: String) = sp.edit().putString("pin_$host", pin).apply()
     fun forgetPin(host: String) = sp.edit().remove("pin_$host").apply()
 
-    /** "app" (PPTier for Windows over Bluetooth, the default), "keyboard" (Bluetooth keyboard) or "wifi". */
+    /** "app" (PuppeTier for Windows over Bluetooth, the default), "keyboard" (Bluetooth keyboard) or "wifi". */
     var mode: String
         get() = sp.getString("mode2", "app") ?: "app"
         set(v) = sp.edit().putString("mode2", v).apply()

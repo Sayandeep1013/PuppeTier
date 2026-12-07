@@ -19,20 +19,26 @@ public sealed class ViewSnapshot
 /**
  * The brain of the laptop app: watches PowerPoint and the window in front, decides what the phone controls,
  * and runs the phone's commands.
- *  - PowerPoint open → full control (slides, notes, pictures, animation steps).
+ *  - PowerPoint or LibreOffice Impress open → full control (slides, notes, pictures, steps).
  *  - Anything else → presentation keys sent to the window in front.
+ * The phone can also pin a choice ("slides app" or "keys") when both make sense.
  */
 public sealed class Presenter
 {
-    public readonly PowerPointController Ppt = new();
+    private readonly ISlidesApp[] apps = { new PowerPointController(), new ImpressController() };
     public readonly ForegroundTracker Foreground = new();
 
+    private ISlidesApp deck;
     private PptState state = new();
+    private readonly Dictionary<ISlidesApp, (string key, List<string> titles)> known = new();
     private List<string> titles = new();
     private string titlesKey = "";
+    private string pin = "auto"; // "auto", "slides" or "keys": set from the phone
     private long? startedAt;
     private bool keysBlank;
     private readonly SemaphoreSlim refreshing = new(1, 1);
+
+    public Presenter() { deck = apps[0]; }
 
     public string Source { get; private set; } = "keys";
     public ViewSnapshot? Current { get; private set; }
@@ -45,9 +51,10 @@ public sealed class Presenter
         {
             if (Source == "ppt")
             {
-                if (!state.InShow) return $"PowerPoint · {state.Name} · not presenting yet";
-                if (state.Ended) return $"PowerPoint · {state.Name} · slideshow ended";
-                return $"PowerPoint · {state.Name} · slide {state.Slide} of {state.Total}";
+                if (!state.HasPresentation) return $"{deck.AppName} · open a presentation";
+                if (!state.InShow) return $"{deck.AppName} · {state.Name} · not presenting yet";
+                if (state.Ended) return $"{deck.AppName} · {state.Name} · slideshow ended";
+                return $"{deck.AppName} · {state.Name} · slide {state.Slide} of {state.Total}";
             }
             return Foreground.Target == IntPtr.Zero
                 ? "Waiting: click on your slides once"
@@ -70,10 +77,17 @@ public sealed class Presenter
         try
         {
             Foreground.Update();
-            var s = await Ppt.Invoke(() => Ppt.ReadState(titlesKey));
-            if (s.Titles != null) { titles = s.Titles; titlesKey = s.Key; }
-            state = s;
-            Source = ChooseSource(s);
+            var reads = apps.Select(a =>
+            {
+                string knownKey = known.TryGetValue(a, out var k) ? k.key : "";
+                return a.Invoke(() => a.ReadState(knownKey)).ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : new PptState());
+            }).ToArray();
+            var states = await Task.WhenAll(reads);
+            for (int i = 0; i < apps.Length; i++)
+                if (states[i].Titles != null) known[apps[i]] = (states[i].Key, states[i].Titles!);
+
+            (Source, deck, state) = ChooseSource(states);
+            (titlesKey, titles) = known.TryGetValue(deck, out var t) && t.key == state.Key ? t : ("", new List<string>());
             var snap = Build();
             if (snap.Signature != Current?.Signature)
             {
@@ -84,25 +98,44 @@ public sealed class Presenter
         finally { refreshing.Release(); }
     }
 
-    private string ChooseSource(PptState s)
+    private (string, ISlidesApp, PptState) ChooseSource(PptState[] states)
     {
-        if (s.InShow) return "ppt";
-        if (!s.HasPresentation) return "keys";
-        // PowerPoint is open but not presenting: follow what the presenter last looked at.
-        return Foreground.Target == IntPtr.Zero || Foreground.IsPowerPoint ? "ppt" : "keys";
+        // The slides program to drive: one that's presenting, else one the presenter is looking at, else any with a deck open.
+        int pick = Array.FindIndex(states, s => s.InShow);
+        for (int i = 0; pick < 0 && i < states.Length; i++)
+            if (states[i].HasPresentation && Foreground.Is(apps[i].AppName)) pick = i;
+        if (pick < 0) pick = Array.FindIndex(states, s => s.HasPresentation);
+        if (pick < 0) pick = Array.FindIndex(states, s => s.Running);
+        var app = pick >= 0 ? apps[pick] : apps[0];
+        var s = pick >= 0 ? states[pick] : new PptState { Installed = apps.Any(a => a.Installed) };
+
+        if (!s.HasPresentation) return ("keys", app, s);
+        if (pin == "slides") return ("ppt", app, s);
+        if (pin == "keys" && Foreground.Target != IntPtr.Zero) return ("keys", app, s);
+        if (s.InShow) return ("ppt", app, s);
+        // A deck is open but not presenting. If the presenter is in a browser or PDF viewer, they're probably
+        // presenting from there (Google Slides, Canva, a PDF): send keys. Anywhere else, drive the deck.
+        return Foreground.IsPresentingElsewhere ? ("keys", app, s) : ("ppt", app, s);
     }
 
     // ---------------------------------------------------------------- commands from the phone
 
-    public async Task<string?> Run(string cmd, int? slide)
+    public async Task<string?> Run(string cmd, int? slide, string? choice = null)
     {
         if (cmd == "timer") { startedAt = Now(); await Refresh(); return null; }
+        if (cmd == "source")
+        {
+            pin = choice is "slides" or "ppt" ? "slides" : choice == "keys" ? "keys" : "auto";
+            await Refresh();
+            return null;
+        }
         if (cmd is "next" or "start" or "startHere" or "goto") startedAt ??= Now();
 
         string? error;
         if (Source == "ppt")
         {
-            error = await Ppt.Invoke(() => Ppt.Command(cmd, slide));
+            var app = deck;
+            error = await app.Invoke(() => app.Command(cmd, slide));
         }
         else
         {
@@ -134,7 +167,11 @@ public sealed class Presenter
         return null;
     }
 
-    public Task<byte[]?> Thumb(int index, string key) => Ppt.Invoke(() => Ppt.Thumb(index, key));
+    public Task<byte[]?> Thumb(int index, string key)
+    {
+        var app = deck;
+        return app.Invoke(() => app.Thumb(index, key));
+    }
 
     // ---------------------------------------------------------------- the view
 
@@ -143,6 +180,7 @@ public sealed class Presenter
         var f = new Dictionary<string, object?>
         {
             ["source"] = Source,
+            ["pin"] = pin,
             ["startedAt"] = startedAt,
             ["host"] = Environment.MachineName,
             ["poll"] = null,
@@ -151,11 +189,14 @@ public sealed class Presenter
                 ["deck"] = new Dictionary<string, object?> { ["available"] = false, ["name"] = "" },
                 ["ppt"] = new Dictionary<string, object?>
                 {
-                    ["available"] = state.Installed,
+                    ["available"] = apps.Any(a => a.Installed),
                     ["running"] = state.Running,
+                    ["open"] = state.HasPresentation,
+                    ["app"] = deck.AppName,
                     ["name"] = state.Name,
                     ["inShow"] = state.InShow,
                 },
+                ["keys"] = new Dictionary<string, object?> { ["app"] = Foreground.App },
             },
         };
         var slides = new List<Dictionary<string, object?>>();
@@ -166,8 +207,10 @@ public sealed class Presenter
             int slide = state.Slide;
             string title = slide >= 1 && slide <= titles.Count ? titles[slide - 1] : "";
             f["ready"] = state.InShow && !state.Ended;
-            f["hint"] = !state.Running ? "Open PowerPoint on the laptop"
-                : !state.HasPresentation ? "Open your presentation in PowerPoint"
+            f["app"] = deck.AppName;
+            f["deckName"] = state.Name;
+            f["hint"] = !state.Running ? $"Open {deck.AppName} on the laptop"
+                : !state.HasPresentation ? $"Open your presentation in {deck.AppName}"
                 : !state.InShow ? "Ready when you are"
                 : state.Ended ? "The slideshow has ended"
                 : "";

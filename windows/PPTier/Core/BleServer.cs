@@ -52,7 +52,7 @@ public sealed class BleServer
 
     /** Bluetooth status or the list of phones changed. Raised on a background thread. */
     public event Action? Changed;
-    /** A phone PPTier hasn't seen before wants to connect: ask the presenter. */
+    /** A phone PuppeTier hasn't seen before wants to connect: ask the presenter. */
     public event Action<Phone>? ApprovalNeeded;
 
     public BleServer(Settings settings, Presenter presenter)
@@ -80,7 +80,7 @@ public sealed class BleServer
         if (!adapter.IsLowEnergySupported || !adapter.IsPeripheralRoleSupported)
         {
             Teardown();
-            SetStatus("This laptop's Bluetooth can't host PPTier.", false);
+            SetStatus("This laptop's Bluetooth can't host PuppeTier.", false);
             return;
         }
         var radio = await adapter.GetRadioAsync();
@@ -221,7 +221,7 @@ public sealed class BleServer
                 if (!phone.Authed) { await SendJsonAsync(phone, new { t = "res", rid, error = "Click Allow on the laptop first." }); return; }
                 int? slide = msg.TryGetProperty("slide", out var sl) && sl.TryGetInt32(out var si) ? si : null;
                 string? error;
-                try { error = await presenter.Run(Str(msg, "cmd") ?? "", slide); }
+                try { error = await presenter.Run(Str(msg, "cmd") ?? "", slide, Str(msg, "source")); }
                 catch (Exception e) { error = "That didn't work: " + e.Message; }
                 await SendJsonAsync(phone, new { t = "res", rid, error });
                 break;
@@ -307,7 +307,7 @@ public sealed class BleServer
 
     // ---------------------------------------------------------------- talking to phones
 
-    /** "Still here" every few seconds: Windows keeps the Bluetooth link up even if PPTier quits, so silence is the phone's only clue. */
+    /** "Still here" every few seconds: Windows keeps the Bluetooth link up even if PuppeTier quits, so silence is the phone's only clue. */
     private async Task HeartbeatAsync()
     {
         foreach (var p in phones.Values.Where(p => p.Authed).ToList()) await SendJsonAsync(p, new { t = "ping" });
