@@ -15,14 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.9.3'
 
@@ -49,13 +49,13 @@ jobs:
           cp android/app/build/outputs/apk/github/release/app-github-release.apk PuppeTier-Android.apk
           cp android/app/build/outputs/bundle/playRelease/app-play-release.aab PuppeTier-Play.aab
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: PuppeTier-Android
           path: PuppeTier-Android.apk
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: PuppeTier-Play
           path: PuppeTier-Play.aab
