@@ -7,21 +7,20 @@ About 15 minutes per person. You need:
 
 ## 1. Get the two apps
 
-While the GitHub repo is private, the person who owns it downloads the builds and sends them on, e.g. via Google Drive or WhatsApp:
-
-- In GitHub, open **Actions → Build Windows app → the latest green run → Artifacts → PuppeTier-Windows**. Unzip it to get `PuppeTier.exe`.
-- In GitHub, open **Actions → Build Android app → the latest green run → Artifacts → PuppeTier-Android**. Unzip it to get `PuppeTier-Android.apk`.
+Both come from the latest release: https://github.com/Sayandeep1013/PuppeTier/releases/latest
+- **Laptop:** download `PuppeTier.exe`.
+- **Phone:** open the page on the phone and download `PuppeTier-Android.apk`. Or send it over WhatsApp or Drive.
 
 ## 2. Install
 
 **Laptop**
-1. Copy `PuppeTier.exe` anywhere, e.g. the Desktop. Double-click it.
-2. Windows may say **"Windows protected your PC"**. Click **More info → Run anyway**. This happens because the app isn't code-signed yet (see LATER.md).
+1. Put `PuppeTier.exe` somewhere you can write to, e.g. the Desktop or Documents, not *Program Files*. Double-click it.
+2. The first time, Windows may say **"Windows protected your PC"**. Click **More info → Run anyway**. The app is signed with our own certificate, which Windows doesn't know yet.
 3. A window opens with a name like **Orange Guava**.
-   - ✅ Expect: the pill under the name says *"Ready · phones nearby can see this laptop"* with a green dot.
+   - ✅ Expect: the line under the name says *"Ready · phones nearby can see this laptop"* with a green dot.
 
 **Phone**
-1. Open `PuppeTier-Android.apk` on the phone. Allow *"Install unknown apps"* for the app you opened it from (Files, Drive or WhatsApp) when Android asks.
+1. Open `PuppeTier-Android.apk` on the phone. When Android asks, allow *"Install unknown apps"* for the app you opened it from (Files, Chrome, Drive or WhatsApp).
 2. Open **PuppeTier**. It shows its own name, e.g. **Jade Peach**.
 3. Tap **Allow** when it asks for *Nearby devices*. Turn Bluetooth on if it asks.
 
@@ -76,7 +75,14 @@ While the GitHub repo is private, the person who owns it downloads the builds an
 - **Turn the phone's Bluetooth off and on.**
   - ✅ Expect: the phone asks you to turn it on, then finds the laptop again.
 
-## 7. If something goes wrong, send us
+## 7. Updates (when a newer version is out)
+
+- **Laptop:** PuppeTier shows *"Update available"* (or click **Check for updates**). Click **Update**.
+  - ✅ Expect: a progress bar, then PuppeTier closes and opens again by itself with *"Updated to vX"*. Windows shows no warning this time.
+- **Phone:** a card says *"Update to vX available"*. Tap **Update**, then **Install** in Android's dialog.
+  - ✅ Expect: the app restarts on the new version and reconnects to the laptop.
+
+## 8. If something goes wrong, send us
 
 1. What you did, what you expected, and what happened. A phone screenshot helps.
 2. The laptop's log file. Press **Win + R**, paste `%LOCALAPPDATA%\PuppeTier`, press Enter, and send `pptier.log`.

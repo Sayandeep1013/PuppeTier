@@ -1,55 +1,77 @@
-# PuppeTier: your Android phone as a presentation remote
+<p align="center">
+  <img src="docs/images/banner.png" alt="PuppeTier: your phone is the presentation remote" width="100%">
+</p>
 
-```
- Android phone ── Bluetooth ──▶ Laptop (PuppeTier for Windows) ──▶ PowerPoint, LibreOffice Impress,
-   (PuppeTier app)                                                  Google Slides, Canva, PDFs…
-                                                                        │
-                                                                        └── HDMI / casting ──▶ TV or projector
-```
+<p align="center">
+  <a href="https://github.com/Sayandeep1013/PuppeTier/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Sayandeep1013/PuppeTier?style=for-the-badge&color=4F46E5&label=download"></a>
+  <img alt="Android 8+" src="https://img.shields.io/badge/Android-8%2B-6CDBAC?style=for-the-badge&logo=android&logoColor=white">
+  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-F9BD22?style=for-the-badge&logo=windows11&logoColor=white">
+  <a href="https://github.com/Sayandeep1013/PuppeTier/actions"><img alt="Builds" src="https://img.shields.io/github/actions/workflow/status/Sayandeep1013/PuppeTier/android.yml?branch=main&style=for-the-badge&label=build"></a>
+</p>
 
-You present from the laptop as usual. Your phone becomes the remote. No Wi-Fi needed, and no Bluetooth pairing.
+**PuppeTier** turns your Android phone into a presentation remote for your Windows laptop. You present from the laptop as usual, on the TV or projector. The phone shows the current slide, your notes and what's coming next, and its big **NEXT** button moves the show.
 
-## Two apps, one name
+It talks over **Bluetooth**, so there's **no Wi-Fi to share, no pairing and no cables**. Open both apps, tap your laptop's name, and you're presenting.
 
-| | **PuppeTier for Android** | **PuppeTier for Windows** |
+<!-- SCREENSHOTS -->
+
+## Download
+
+| | Phone | Laptop |
 |---|---|---|
-| File | `PuppeTier-Android.apk` | `PuppeTier.exe` (one file, nothing to install) |
-| Built by | GitHub Actions: *Build Android app* | GitHub Actions: *Build Windows app* |
-| Gets a name like | **Jade Peach** | **Orange Guava** |
+| **Get it** | [**PuppeTier-Android.apk**](https://github.com/Sayandeep1013/PuppeTier/releases/latest/download/PuppeTier-Android.apk) (Google Play coming soon) | [**PuppeTier.exe**](https://github.com/Sayandeep1013/PuppeTier/releases/latest/download/PuppeTier.exe) |
+| **Needs** | Android 8 or newer with Bluetooth | Windows 10 or 11 with Bluetooth |
+| **Install** | Open the file. Allow *Install unknown apps* once if Android asks. | Nothing to install: double-click it. It's one file. |
+| **Updates** | Inside the app: tap **Update** when it offers one. | Inside the app: click **Update**, it restarts itself. |
+
+> **"Windows protected your PC"?** On the very first run, click **More info → Run anyway**. The app is signed with our own certificate, which Windows doesn't know yet. Updates after that install from inside the app.
 
 ## How it works
 
-1. **Laptop:** double-click `PuppeTier.exe`. It shows its name, e.g. **Orange Guava**, and sits in the tray.
-2. **Phone:** open PuppeTier. "Orange Guava" appears by itself. Tap it.
+1. **Laptop:** run `PuppeTier.exe`. It gets a friendly name like **Orange Guava** and waits in the tray.
+2. **Phone:** open PuppeTier. *Orange Guava* appears under **Laptops nearby**. Tap it.
 3. **First time only:** the laptop asks *"Jade Peach wants to control your slides"*. Click **Allow**.
-4. From then on the phone reconnects by itself whenever both apps are open.
+4. Open your deck and tap **Start slideshow** on the phone. From then on the phone reconnects by itself.
 
-## What the phone controls
+```
+ PuppeTier on your phone ── Bluetooth LE ──▶ PuppeTier on your laptop ──▶ PowerPoint · Impress · browser
+                                                                                │
+                                                                                └─ HDMI / cast ──▶ TV or projector
+```
 
-| On the laptop | What you get on the phone |
+## What you can do
+
+| On the laptop | On the phone |
 |---|---|
-| **PowerPoint** or **LibreOffice Impress** with a deck open | Start, Next/Back, slide pictures, speaker notes, "next slide" preview, jump to any slide, blank screen, end. PowerPoint also shows animation steps. |
-| **Anything else** (Google Slides, Canva, PDFs, Keynote on the web…) | Next/Back are sent as arrow keys to the app in front on the laptop. |
+| **PowerPoint** or **LibreOffice Impress** | Start and end the slideshow · the slide picture, number and title · speaker notes · *Next press shows* (the next slide or animation) · a slide strip: tap to preview, tap again to show everyone · blank the screen · talk timer |
+| **Anything else**: Google Slides, Canva, PDF viewers, Keynote on the web | NEXT and BACK are sent as arrow keys to the app in front. The phone shows which app that is. |
+| **A laptop without PuppeTier** | *Laptop without PuppeTier?* turns the phone into a Bluetooth keyboard for next and back (one-time pairing). |
 
-When a deck is open *and* you're in a browser, the phone shows **Buttons control: Impress | Keys** so you can pick.
+The little things:
+- **Volume down = next, volume up = back**, so the phone can stay in your pocket.
+- The buttons react the moment your finger touches them, and the phone buzzes so you know it worked.
+- Walk out of range and back: it reconnects by itself.
+- Only phones you **Allow** on the laptop can control it, and you can **Forget** them any time.
+- Each device has a two-word name and its own colour, so you always know which laptop you're driving.
 
-**Phone app features:**
-- Big **NEXT** and **BACK** buttons that react the moment you touch them.
-- **Volume down = next, volume up = back** (switch off in the ⋮ menu).
-- **Blank** button that blacks out the TV.
-- A slide strip: tap a slide to preview it, tap again to show it to everyone.
-- Talk timer.
+## Privacy
 
-**Laptop without PuppeTier?** On the phone's home screen tap *Laptop without PuppeTier?* to use the phone as a Bluetooth keyboard instead. It needs a one-time Bluetooth pairing.
+No account, no ads, no tracking. Slides, notes and pictures go straight from your laptop to your phone over Bluetooth. The phone never sees your window titles, only the app's name. The only internet use is the update check. See the full [privacy policy](docs/PRIVACY.md).
 
-## Testing with friends
+## For developers
 
-See [docs/TESTING.md](docs/TESTING.md) for the full step-by-step test, and [docs/LATER.md](docs/LATER.md) for what's still to do.
+| Folder | What's inside |
+|---|---|
+| [`android/`](android) | **PuppeTier for Android**: Kotlin, Jetpack Compose, Material 3 Expressive. `github` and `play` flavours: the first updates itself from GitHub Releases, the second through Google Play. |
+| [`windows/PPTier/`](windows/PPTier) | **PuppeTier for Windows**: .NET 10, WPF with [WPF-UI](https://github.com/lepoco/wpfui) (Fluent). Bluetooth LE GATT server, PowerPoint (COM) and LibreOffice Impress (UNO) control, keys mode, signed self-updater. |
+| [`laptop/`](laptop) | The older Wi-Fi helper (`node server.js`) with interactive web slides. On the phone: ⋮ → *Connect over Wi-Fi (advanced)*. |
+| [`docs/`](docs) | [Testing guide](docs/TESTING.md) · [Releasing](docs/RELEASING.md) · [Play Store listing](docs/store/play-listing.md) · [Later](docs/LATER.md) · [design specs](docs/specs) |
 
-## Project layout
+**Builds run on GitHub Actions**, so nothing heavy runs locally:
+- Every push to `main` builds the APK, the Play bundle and the exe.
+- Pushing a tag `vX.Y.Z` makes a signed [release](docs/RELEASING.md).
 
-- `windows/PPTier/`: PuppeTier for Windows (WPF, .NET 10). Bluetooth LE server, PowerPoint and Impress control, keys mode.
-- `android/`: PuppeTier for Android (Kotlin, Jetpack Compose, Material 3 Expressive).
-- `laptop/`: the older Wi-Fi helper (`node server.js`) with interactive web slides (polls, countdowns). On the phone it's under ⋮ → *Connect over Wi-Fi (advanced)*.
-- `docs/specs/`: design notes.
-- `.github/workflows/`: GitHub builds both apps on every push, so nothing heavy runs on your laptop.
+**The Bluetooth link:**
+- One GATT service, `6b1f0001-5d2a-4a5e-9e3c-707074696572`, with three characteristics: info, command and events.
+- Messages are small JSON frames, split into 179-byte pieces.
+- The laptop approves each phone once.
