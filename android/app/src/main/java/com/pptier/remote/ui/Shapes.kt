@@ -131,6 +131,9 @@ fun contentColorOn(background: Color): Color = if (background.luminance() > 0.55
  * a soft tonal cookie behind a solid one. They turn slowly against each other and the front one breathes.
  * While [searching], rings drift outwards. When [shape] changes (something happened), it morphs with a spring.
  */
+/** The back shape's share of the hero box: the rings grow from its edge to the box's edge, so nothing is ever clipped. */
+private const val Back = 0.8f
+
 @Composable
 fun HeroShape(
     size: Dp,
@@ -161,6 +164,13 @@ fun HeroShape(
     val light = remember(color) { lerp(color, Color.White, 0.22f) }
 
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxSize(Back)
+                .graphicsLayer { rotationZ = turn }
+                .clip(backShape)
+                .background(color.copy(alpha = 0.2f))
+        )
         if (searchAlpha > 0f) {
             // While searching, two outlines of the back shape drift outwards, half a beat apart. Each one starts exactly
             // on the back shape's edge and turns with it, so it never cuts across the shapes; it fades in over the first
@@ -171,9 +181,9 @@ fun HeroShape(
                 val fadeOut = 1f - FastOutSlowInEasing.transform(((p - 0.2f) / 0.8f).coerceIn(0f, 1f))
                 Box(
                     Modifier
-                        .fillMaxSize(0.9f)
+                        .fillMaxSize(Back)
                         .graphicsLayer {
-                            val s = 1f + 0.22f * LinearOutSlowInEasing.transform(p)
+                            val s = 1f + (1f / Back - 1f) * LinearOutSlowInEasing.transform(p)
                             scaleX = s; scaleY = s
                             rotationZ = turn
                             alpha = fadeIn * fadeOut * 0.7f * searchAlpha
@@ -184,14 +194,7 @@ fun HeroShape(
         }
         Box(
             Modifier
-                .fillMaxSize(0.9f)
-                .graphicsLayer { rotationZ = turn }
-                .clip(backShape)
-                .background(color.copy(alpha = 0.2f))
-        )
-        Box(
-            Modifier
-                .fillMaxSize(0.66f)
+                .fillMaxSize(Back * 0.73f)
                 .graphicsLayer { rotationZ = -turn * 0.7f; scaleX = breathe; scaleY = breathe }
                 .clip(MorphShape(morph, progress.value))
                 .background(Brush.linearGradient(listOf(light, color))),

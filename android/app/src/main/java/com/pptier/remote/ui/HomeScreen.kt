@@ -138,7 +138,7 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
         val identity: @Composable ColumnScope.() -> Unit = {
             // Identity: who this phone is, so the person at the laptop knows which one to allow.
             HeroShape(
-                size = 168.dp,
+                size = 188.dp,
                 color = friendly.color,
                 searching = allowed && bluetoothOn && searching && link == LinkState.Idle,
                 shape = heroShape,
