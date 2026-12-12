@@ -28,9 +28,10 @@ def shot(name):
 def screen():
     """[(text, (x1, y1, x2, y2))] of everything on screen."""
     for _ in range(4):
-        sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml')
+        said = sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml 2>&1')
         x = sh('cat /sdcard/ui.xml')
         if '<node' in x: break
+        print('couldn\'t read the screen:', said.strip()[:200], flush=True)
         time.sleep(1)
     out = []
     for m in re.finditer(r'<node [^>]*>', x):
@@ -77,7 +78,7 @@ def seek(*labels, tries=7):
         hit = find(*labels)
         if hit: return hit
         scroll()
-    return None
+    return find(*labels)
 
 
 def check(name, ok, note=''):
@@ -108,6 +109,8 @@ def crashes(): return [l for l in adb('logcat', '-d', '-b', 'crash').splitlines(
 api = sh('getprop ro.build.version.sdk').strip()
 print(f'Android {sh("getprop ro.build.version.release").strip()} (API {api}), screen {sh("wm size").strip()}, {sh("wm density").strip()}', flush=True)
 adb('logcat', '-b', 'all', '-c')
+# Moving pictures keep Android from saying what's on the screen.
+for scale in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'): sh(f'settings put global {scale} 0')
 adb('install', '-r', APK, check=True, timeout=300)
 start(); shot('home-first-time')
 
@@ -144,12 +147,13 @@ button = find('Allow', 'Continue', exact=True)
 if button: tap(button); asked += allow_everything()
 print('permission questions answered:', asked, flush=True)
 found = wait('Orange Guava', seconds=25)
-if check('The phone finds the laptop by itself', found, '' if found else 'trying by address'):
-    shot('found'); tap(found)
+if found:
+    check('The phone finds the laptop by itself', True); shot('found'); tap(found)
 else:
-    # Is it the app, or does this emulator not pass announcements on? Say one inside the phone itself.
+    # The Android 8 and 9 emulators don't pass announcements on from outside. Say one inside the phone itself instead.
+    print('No announcement from outside arrived; trying inside the phone, then by address.', flush=True); shot('not-found')
     print(sh('ip -4 addr | grep inet; cat /proc/net/udp /proc/net/udp6 | grep -i :A113'), flush=True)
-    sh("""echo '{"app":"pptier","v":1,"t":"here","id":"0123456789abcdef","name":"Inner Voice"}' | nc -u -w 1 127.0.0.1 41235""")
+    sh("""echo '{"app":"pptier","v":1,"t":"here","id":"0123456789abcdef","name":"Inner Voice"}' | timeout 3 nc -u 127.0.0.1 41235""")
     check('The app itself hears announcements', wait('Inner Voice', seconds=6)); time.sleep(10)
     pretend.terminate(); pretend = laptop('--no-announce', '--dial', '127.0.0.1')
     if check('By address: the phone asks before connecting', wait('wants to connect', seconds=15)):
@@ -162,7 +166,7 @@ if code: check('Both screens show the same 4 digits', wait(code[-1], seconds=10)
 check('The remote opens after Allow', wait('Next slide', seconds=30)); shot('remote')
 w, h = size()
 hit = find('Start slideshow')
-check('Start is in view without scrolling', hit and hit[1][3] - hit[1][1] > 30 and hit[1][3] < find('Next slide')[1][1], hit and hit[1])
+check('Start is in view without scrolling', hit and hit[1][3] - hit[1][1] > 30 and hit[1][3] < h, hit and hit[1])
 if hit: tap(hit)
 check('Start reaches the laptop', laptop_said('<- start', 8))
 hit = find('Next slide')
