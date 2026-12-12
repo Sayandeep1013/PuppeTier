@@ -98,8 +98,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -112,9 +114,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.pptier.remote.R
 import com.pptier.remote.RemoteViewModel
@@ -169,7 +173,13 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
     }
 
     val background by animateColorAsState(
-        if (view?.blank == true) Color(0xFF050505) else colors.surface,
+        when {
+            // Keys mode: the phone only pressed a key and can't know what the screen shows.
+            view == null || !view.blank || view.isKeys -> colors.surface
+            // Black only behind light text.
+            colors.surface.luminance() > 0.5f -> colors.surfaceDim
+            else -> Color(0xFF050505)
+        },
         MaterialTheme.motionScheme.slowEffectsSpec(), label = "bg",
     )
 
@@ -180,13 +190,20 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
                 return@BoxWithConstraints
             }
             val wide = maxWidth > maxHeight && maxWidth >= 560.dp
+            // Large text on a small phone: whatever doesn't fit above NEXT and BACK scrolls.
+            val short = maxHeight < 560.dp * LocalDensity.current.fontScale
+            val veryShort = isVeryShort(maxHeight)
+            val tight = isTight(if (wide) (maxWidth - Space.Edge * 3) * 0.575f else maxWidth - Space.Edge * 2)
             val thumbLoader: suspend (Int) -> ImageBitmap? = { i -> vm.thumb(i, view.slidesKey) }
             val onTile: (Int) -> Unit = { i -> if (picked == i) { vm.goTo(i); picked = null } else picked = i }
             val top: @Composable () -> Unit = {
-                TopBar(ui, view, vm, onAsk = { ask = it }, onAbout = { about = true })
+                TopBar(ui, view, vm, tight, onAsk = { ask = it }, onAbout = { about = true })
             }
             val info: @Composable (Modifier, (@Composable () -> Unit)?) -> Unit = { m, inner ->
-                InfoPane(view, ui.clockOffset, picked, thumbLoader, vm, onClosePreview = { picked = null }, m, compact = wide, inner = inner)
+                InfoPane(
+                    view, ui.clockOffset, picked, thumbLoader, vm, onClosePreview = { picked = null }, modifier = m, compact = wide, online = ui.online,
+                    before = { if (veryShort) top(); if (short) ReconnectingBanner(ui) }, inner = inner,
+                )
             }
             val strip: @Composable () -> Unit = { if (view.slides.isNotEmpty()) SlideStrip(view, picked, thumbLoader, onTile) }
             val dim = !ui.online
@@ -199,8 +216,8 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
                 ) {
                     PressButtons(nextSignal, backSignal, vm, dim, Modifier.weight(0.85f).fillMaxHeight())
                     Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        top()
-                        ReconnectingBanner(ui)
+                        if (!veryShort) top()
+                        if (!short) ReconnectingBanner(ui)
                         // Sideways there's little height: the strip scrolls with the cards, so the current slide gets the room.
                         info(Modifier.weight(1f).fillMaxWidth(), strip)
                     }
@@ -210,14 +227,14 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
                 // With no slide pictures to show (keys mode), NEXT and BACK take the room instead of leaving it empty.
                 val rich = view.slides.isNotEmpty()
                 val buttonsHeight by animateDpAsState(
-                    if (rich) (maxHeight * 0.34f).coerceIn(176.dp, 320.dp) else (maxHeight * 0.58f).coerceIn(240.dp, 560.dp),
+                    if (rich || short) (maxHeight * 0.34f).coerceIn(176.dp, 320.dp) else (maxHeight * 0.58f).coerceIn(240.dp, 560.dp),
                     MaterialTheme.motionScheme.defaultSpatialSpec(), label = "buttons",
                 )
                 Column(Modifier.fillMaxSize().padding(horizontal = Space.Edge).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    top()
-                    ReconnectingBanner(ui)
-                    info(Modifier.weight(1f).fillMaxWidth(), null)
-                    strip()
+                    if (!veryShort) top()
+                    if (!short) ReconnectingBanner(ui)
+                    info(Modifier.weight(1f).fillMaxWidth(), if (short) strip else null)
+                    if (!short) strip()
                     PressButtons(nextSignal, backSignal, vm, dim, Modifier.fillMaxWidth().height(buttonsHeight))
                 }
             }
@@ -231,18 +248,19 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
 // ---------------------------------------------------------------- top bar
 
 @Composable
-private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel, onAsk: (Ask) -> Unit, onAbout: () -> Unit) {
+private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel, tight: Boolean, onAsk: (Ask) -> Unit, onAbout: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     val live = view.ready
     val laptop = ui.laptop?.name ?: view.host
     val status = when {
         !ui.online -> "Reconnecting…"
-        view.blank -> "Screen is blank"
+        view.blank && !view.isKeys -> "Screen is blank"
         view.isKeys && view.ready -> "Keys go to ${view.keysApp ?: "the laptop"}"
         view.ready -> "Live on the big screen"
         else -> "Not showing yet"
     }
+    if (tight) TalkTimer(view.startedAt, ui.clockOffset)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -251,7 +269,7 @@ private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel, onAsk: (A
         StatusDot(ui.online)
         Column(Modifier.weight(1f).padding(start = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(laptop, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(laptop, style = MaterialTheme.typography.titleMedium, maxLines = if (tight) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 // Which way this phone is connected, small: it only matters when something's wrong.
                 if (ui.online) ui.way?.let { way ->
                     Icon(
@@ -266,11 +284,11 @@ private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel, onAsk: (A
                 targetState = status,
                 transitionSpec = { (fadeIn() + slideInVertically { it / 2 }) togetherWith (fadeOut() + slideOutVertically { -it / 2 }) },
                 label = "status",
-            ) { Text(it, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            ) { Text(it, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, maxLines = if (tight) 3 else 1, overflow = TextOverflow.Ellipsis) }
         }
-        TalkTimer(view.startedAt, ui.clockOffset)
+        if (!tight) TalkTimer(view.startedAt, ui.clockOffset)
         FilledIconToggleButton(
-            checked = view.blank,
+            checked = view.blank && !view.isKeys,
             onCheckedChange = { vm.send("blank") },
             enabled = view.ready,
             shapes = IconButtonDefaults.toggleableShapes(),
@@ -280,7 +298,11 @@ private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel, onAsk: (A
         ) {
             Icon(
                 painterResource(R.drawable.ic_blank),
-                contentDescription = if (view.blank) "Show the slides again" else "Blank the big screen",
+                contentDescription = when {
+                    view.isKeys -> "Blank the big screen, or show it again"
+                    view.blank -> "Show the slides again"
+                    else -> "Blank the big screen"
+                },
             )
         }
         Box {
@@ -332,7 +354,8 @@ private fun ReconnectingBanner(ui: UiState) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Gap)) {
                 LoadingIndicator(Modifier.size(28.dp), color = colors.onErrorContainer)
                 Text(
-                    "Reconnecting to ${ui.laptop?.name ?: "the laptop"}. ${if (ui.way == Way.Wifi) "Stay on the same network" else "Keep the phone close"}; presses work again in a moment.",
+                    ui.reconnectHint?.let { "The connection dropped. $it" }
+                        ?: "Reconnecting to ${ui.laptop?.name ?: "the laptop"}. ${if (ui.way == Way.Wifi) "Stay on the same network" else "Keep the phone close"}; presses work again in a moment. If the laptop went to sleep, wake it up.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -392,18 +415,21 @@ private fun InfoPane(
     onClosePreview: () -> Unit,
     modifier: Modifier,
     compact: Boolean = false,
+    online: Boolean = true,
+    before: @Composable () -> Unit = {},
     inner: (@Composable () -> Unit)? = null,
 ) {
     var lastPicked by remember { mutableIntStateOf(0) }
     if (picked != null) lastPicked = picked
     val scroll = rememberScrollState()
     // A new slide on the big screen brings the current-slide card back into view.
-    LaunchedEffect(view.slide, view.ready) { scroll.animateScrollTo(0) }
+    LaunchedEffect(view.slide, view.ready, online) { scroll.animateScrollTo(0) }
     Box(modifier) {
         Column(
             Modifier.fillMaxSize().fadingEdges(scroll, 12.dp).verticalScroll(scroll).padding(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(Space.Gap),
         ) {
+            before()
             if (view.sources.deckAvailable) SourceSwitch(view.source) { vm.send("source", mapOf("source" to it)) }
             // While a deck is presenting, the picker would only push your notes down: it comes back when the show ends.
             else if (view.sources.canPick && !(view.isPowerPoint && view.ready)) ControlPicker(view) { vm.send("source", mapOf("source" to it)) }
@@ -449,7 +475,7 @@ private fun KeysCard(view: RemoteView, vm: RemoteViewModel) {
                 }
                 Column(Modifier.weight(1f)) {
                     Text("BUTTONS PRESS KEYS IN", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp))
-                    Text(view.keysApp ?: "the app in front", style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(view.keysApp ?: "the app in front", style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             Text(
@@ -481,46 +507,64 @@ private fun shortApp(app: String) = if (app.startsWith("LibreOffice")) "Impress"
 @Composable
 private fun ControlPicker(view: RemoteView, onSelect: (String) -> Unit) {
     val slides = view.source == "ppt"
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+    TwoChoices({ m ->
         ToggleButton(
             checked = slides,
             onCheckedChange = { if (!slides) onSelect("slides") },
             shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = slides },
+            modifier = m.heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = slides },
         ) {
             Icon(painterResource(R.drawable.ic_slides), null, Modifier.size(ButtonDefaults.IconSize))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
             Text(shortApp(view.sources.slidesApp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }, { m ->
         ToggleButton(
             checked = !slides,
             onCheckedChange = { if (slides) onSelect("keys") },
             shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = !slides },
+            modifier = m.heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = !slides },
         ) {
             Icon(painterResource(R.drawable.ic_keyboard), null, Modifier.size(ButtonDefaults.IconSize))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
             Text(view.sources.frontApp?.let { "Keys · $it" } ?: "Keys", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    })
+}
+
+/** Two connected buttons side by side, or below each other when large text wouldn't fit. */
+@Composable
+private fun TwoChoices(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit) {
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            first(Modifier.fillMaxWidth())
+            second(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+            first(Modifier.weight(1f))
+            second(Modifier.weight(1f))
         }
     }
 }
 
 @Composable
 private fun SourceSwitch(source: String, onSelect: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+    TwoChoices({ m ->
         ToggleButton(
             checked = source == "ppt",
             onCheckedChange = { if (source != "ppt") onSelect("ppt") },
             shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = source == "ppt" },
+            modifier = m.heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = source == "ppt" },
         ) { Text("PowerPoint", maxLines = 1) }
+    }, { m ->
         ToggleButton(
             checked = source == "deck",
             onCheckedChange = { if (source != "deck") onSelect("deck") },
             shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = source == "deck" },
+            modifier = m.heightIn(min = 48.dp).semantics { role = Role.RadioButton; selected = source == "deck" },
         ) { Text("Interactive", maxLines = 1) }
-    }
+    })
 }
 
 @Composable
@@ -573,7 +617,7 @@ private fun SlidePicture(thumb: Thumb, title: String, number: Int?, corner: Dp, 
         ) { t ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when {
-                    t.image != null -> Image(t.image, "Slide picture: $title", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    t.image != null -> Image(t.image, "Slide picture: $title", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) // the whole slide, 4:3 too
                     t.loading -> LoadingIndicator(Modifier.size(32.dp))
                     else -> Text(
                         title, style = MaterialTheme.typography.labelLarge, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -582,15 +626,15 @@ private fun SlidePicture(thumb: Thumb, title: String, number: Int?, corner: Dp, 
                 }
             }
         }
-        if (number != null) NumberTag(number, Modifier.align(Alignment.TopStart))
+        if (number != null) Tag("$number", Modifier.align(Alignment.TopStart))
     }
 }
 
 @Composable
-private fun NumberTag(n: Int, modifier: Modifier) {
+private fun Tag(text: String, modifier: Modifier) {
     Box(
         modifier.padding(6.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-    ) { Text("$n", color = Color.White, style = MaterialTheme.typography.labelMedium) }
+    ) { Text(text, color = Color.White, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
 }
 
 /** What the audience sees right now: the slide, where you are in the deck, and its title. */
@@ -698,8 +742,11 @@ private fun NextUpCard(view: RemoteView, thumb: suspend (Int) -> ImageBitmap?) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     // The next press moves to a new slide (rather than playing an animation on this one).
-    val nextSlide = view.slide + 1
-    val showsSlide = view.thumbs && view.step >= view.steps && nextSlide < view.total
+    // The laptop says which one that is, because a show skips hidden slides. Older versions don't say.
+    val told = view.nextSlide >= 0
+    val nextSlide = if (told) view.nextSlide else view.slide + 1
+    val showsSlide = view.thumbs && view.step >= view.steps && nextSlide < view.total &&
+        (told || view.slides.getOrNull(nextSlide)?.hidden != true)
     Card(
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer),
@@ -871,7 +918,7 @@ internal fun PressButton(label: String, description: String, icon: Int, primary:
             val style = if (primary) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineLarge
             Text(
                 label,
-                style = style,
+                style = style.copy(lineHeight = 1.15.em), // follows the size, so the word isn't cut when it shrinks
                 color = content,
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = style.fontSize),
@@ -893,13 +940,13 @@ private fun SlideStrip(view: RemoteView, picked: Int?, thumb: suspend (Int) -> I
             if (picked == null) "Tap a slide to preview it · tap again to show everyone" else "Tap it again to show everyone",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
         LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
             itemsIndexed(view.slides, key = { i, _ -> "${view.slidesKey}#$i" }) { i, s ->
                 SlideTile(
-                    index = i, title = s.title, current = i == view.slide, picked = i == picked,
+                    index = i, title = s.title, hidden = s.hidden, current = i == view.slide, picked = i == picked,
                     useThumb = view.thumbs, thumbKey = view.slidesKey, thumb = thumb,
                     onClick = { onTap(i) }, modifier = Modifier.width(116.dp).animateItem(),
                 )
@@ -912,6 +959,7 @@ private fun SlideStrip(view: RemoteView, picked: Int?, thumb: suspend (Int) -> I
 private fun SlideTile(
     index: Int,
     title: String,
+    hidden: Boolean,
     current: Boolean,
     picked: Boolean,
     useThumb: Boolean,
@@ -926,25 +974,26 @@ private fun SlideTile(
         when { picked -> colors.tertiary; current -> colors.primary; else -> Color.Transparent }, label = "border",
     )
     val corner = if (big) 20.dp else 12.dp
+    val fade = if (hidden && !big) 0.45f else 1f
     val img by produceState<ImageBitmap?>(null, thumbKey, index, useThumb) { value = if (useThumb) thumb(index) else null }
     Box(
         modifier
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(corner))
             .border(BorderStroke(3.dp, borderColor), RoundedCornerShape(corner))
-            .background(if (current) colors.primaryContainer else colors.surfaceContainerHighest)
+            .background(if (current && img == null) colors.primaryContainer else colors.surfaceContainerHighest)
             .clickable(
                 role = Role.Button,
                 onClickLabel = if (big) "Show everyone" else if (picked) "Show everyone" else "Preview",
                 onClick = onClick,
             )
             .semantics {
-                contentDescription = "Slide ${index + 1}: $title" + if (current) ", on screen now" else ""
+                contentDescription = "Slide ${index + 1}: $title" + (if (hidden) ", hidden in the slideshow" else "") + (if (current) ", on screen now" else "")
                 selected = current
             },
     ) {
         if (img != null) {
-            Image(img!!, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(img!!, null, Modifier.fillMaxSize().alpha(fade), contentScale = ContentScale.Fit)
         } else {
             Text(
                 title,
@@ -952,10 +1001,11 @@ private fun SlideTile(
                 color = if (current) colors.onPrimaryContainer else colors.onSurface,
                 maxLines = if (big) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.Center).padding(horizontal = if (big) 20.dp else 8.dp),
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = if (big) 20.dp else 8.dp).alpha(fade),
             )
         }
-        NumberTag(index + 1, Modifier.align(Alignment.TopStart))
+        Tag("${index + 1}", Modifier.align(Alignment.TopStart))
+        if (hidden) Tag("Hidden", Modifier.align(Alignment.BottomStart))
     }
 }
 
@@ -975,7 +1025,7 @@ private fun PreviewPanel(index: Int, view: RemoteView, thumb: suspend (Int) -> I
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.1.sp),
                 color = colors.tertiary,
             )
-            SlideTile(index, title, current = false, picked = true, useThumb = view.thumbs, thumbKey = view.slidesKey, thumb = thumb, onClick = onShow, modifier = Modifier.fillMaxWidth(), big = true)
+            SlideTile(index, title, hidden = view.slides.getOrNull(index)?.hidden == true, current = false, picked = true, useThumb = view.thumbs, thumbKey = view.slidesKey, thumb = thumb, onClick = onShow, modifier = Modifier.fillMaxWidth(), big = true)
             Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -997,14 +1047,14 @@ private fun PreviewPanel(index: Int, view: RemoteView, thumb: suspend (Int) -> I
 @Composable
 private fun Waiting(name: String, color: Color, onCancel: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(Space.Section),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.Section),
         verticalArrangement = Arrangement.spacedBy(Space.Section, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         HeroShape(size = 168.dp, color = color, searching = true) {
             Icon(painterResource(R.drawable.ic_laptop), null, Modifier.size(44.dp))
         }
-        Text("Connecting to $name…", style = MaterialTheme.typography.headlineSmall)
+        Text("Connecting to $name…", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         OutlinedButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
     }
 }

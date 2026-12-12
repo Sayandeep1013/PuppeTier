@@ -58,10 +58,26 @@ class Prefs(context: Context) {
     fun linkKey(laptopId: String): ByteArray? =
         sp.getString("lan_key_$laptopId", null)?.let { runCatching { Base64.decode(it, Base64.NO_WRAP) }.getOrNull() }
 
-    fun saveLinkKey(laptopId: String, key: ByteArray) =
+    fun saveLinkKey(laptopId: String, key: ByteArray) {
         sp.edit().putString("lan_key_$laptopId", Base64.encodeToString(key, Base64.NO_WRAP)).apply()
+        doubtLinkKey(laptopId, false)
+    }
 
-    fun forgetLinkKey(laptopId: String) = sp.edit().remove("lan_key_$laptopId").apply()
+    /**
+     * The laptop asked for Allow although this phone has a key: "Forget" was clicked there, or something else on the
+     * network pretends to be it. The key is kept, but not used for connecting by itself until the laptop says yes again.
+     */
+    fun doubtLinkKey(laptopId: String, doubt: Boolean) {
+        val now = sp.getStringSet("lan_doubt", emptySet()).orEmpty()
+        sp.edit().putStringSet("lan_doubt", if (doubt) now + laptopId else now - laptopId).apply()
+    }
+
+    fun linkKeyGood(laptopId: String): Boolean =
+        linkKey(laptopId) != null && laptopId !in sp.getStringSet("lan_doubt", emptySet()).orEmpty()
+
+    /** The id a laptop uses over Wi-Fi, for when it's only reached over Bluetooth. */
+    fun lanId(laptop: String): String? = sp.getString("lan_id_$laptop", null)
+    fun saveLanId(laptop: String, laptopId: String) = sp.edit().putString("lan_id_$laptop", laptopId).apply()
 
     /** Android 17's local network permission was asked for once by itself (it comes with "Nearby devices"). */
     var askedLocalNetwork: Boolean

@@ -12,9 +12,11 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -97,7 +99,11 @@ class BleLink(private val context: Context, private val device: BluetoothDevice,
     override suspend fun write(msg: JSONObject): Boolean {
         val g = gatt ?: return false
         val c = command ?: return false
-        return op { writeCharacteristic(g, c, msg.toString().toByteArray(Charsets.UTF_8)) }.first == BluetoothGatt.GATT_SUCCESS
+        val bytes = msg.toString().toByteArray(Charsets.UTF_8)
+        // Whoever asked may lose interest halfway (a slide picture that scrolled away). Android is still writing then,
+        // so the next one has to wait its turn all the same.
+        val (status, _) = ops.withLock { withContext(NonCancellable) { perform { writeCharacteristic(g, c, bytes) } } }
+        return status == BluetoothGatt.GATT_SUCCESS
     }
 
     // ---------------------------------------------------------------- incoming
@@ -108,6 +114,7 @@ class BleLink(private val context: Context, private val device: BluetoothDevice,
      */
     private fun onFrame(b: ByteArray) {
         if (b.size < 3) return
+        lastHeard = System.currentTimeMillis() // every piece counts: a big picture can take longer than the watchdog's patience
         synchronized(inbox) {
             val piece = b[2].toInt() and 0xFF
             val last = (b[1].toInt() and 1) == 1
@@ -131,13 +138,16 @@ class BleLink(private val context: Context, private val device: BluetoothDevice,
     // ---------------------------------------------------------------- GATT plumbing
 
     /** Android runs one GATT operation at a time: start one, wait for its callback. */
-    private suspend fun op(start: () -> Boolean): Pair<Int, ByteArray?> = ops.withLock {
-        if (closed) return@withLock -3 to null
+    private suspend fun op(start: () -> Boolean): Pair<Int, ByteArray?> = ops.withLock { perform(start) }
+
+    /** Only while holding [ops]. */
+    private suspend fun perform(start: () -> Boolean): Pair<Int, ByteArray?> {
+        if (closed) return -3 to null
         val done = CompletableDeferred<Pair<Int, ByteArray?>>()
         pending = done
         val started = runCatching(start).getOrDefault(false)
-        if (!started) { pending = null; return@withLock -1 to null }
-        withTimeoutOrNull(8000) { done.await() } ?: (-2 to null)
+        if (!started) { pending = null; return -1 to null }
+        return withTimeoutOrNull(8000) { done.await() } ?: (-2 to null)
     }
 
     private fun finish(status: Int, value: ByteArray? = null) {

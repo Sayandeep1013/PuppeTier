@@ -21,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -132,6 +133,11 @@ fun MorphingBadge(
         Box(Modifier.graphicsLayer { rotationZ = -rotation.value }, contentAlignment = Alignment.Center) { content() }
     }
 }
+
+/** This colour as text: the bright ones (golden, lime, amber) are darkened on a light screen, where they'd hardly show. */
+@Composable
+fun Color.asText(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() > 0.5f && luminance() > 0.25f) lerp(this, Color.Black, 0.45f) else this
 
 /** White or near-black, whichever reads better on [background]. */
 fun contentColorOn(background: Color): Color = if (background.luminance() > 0.55f) Color(0xFF1B1B1F) else Color.White

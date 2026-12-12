@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 data class Laptop(val name: String, val host: String, val port: Int)
 
-data class SlideInfo(val title: String, val kind: String)
+data class SlideInfo(val title: String, val kind: String, /** Skipped in the slideshow. */ val hidden: Boolean = false)
 
 data class PollInfo(
     val phase: Int,
@@ -64,6 +64,8 @@ data class RemoteView(
     val pin: String = "auto",
     /** Something the presenter should know, e.g. "Click Enable Editing in PowerPoint to see pictures and notes." */
     val note: String = "",
+    /** The slide that comes next in the show, counted from 0 (hidden ones are skipped). -1 when the laptop doesn't say. */
+    val nextSlide: Int = -1,
 ) {
     val isPowerPoint get() = source == "ppt"
     val isKeys get() = source == "keys"
@@ -78,7 +80,7 @@ data class RemoteView(
             val slides = buildList {
                 if (slidesJson != null) for (i in 0 until slidesJson.length()) {
                     val s = slidesJson.getJSONObject(i)
-                    add(SlideInfo(s.optString("title"), s.optString("kind")))
+                    add(SlideInfo(s.optString("title"), s.optString("kind"), s.optBoolean("hidden")))
                 }
             }
             val poll = o.optJSONObject("poll")?.let { p ->
@@ -130,6 +132,7 @@ data class RemoteView(
                 deckName = o.optString("deckName"),
                 pin = o.optString("pin").ifBlank { "auto" },
                 note = if (o.isNull("note")) "" else o.optString("note"),
+                nextSlide = o.optInt("nextSlide", -1),
             )
         }
     }

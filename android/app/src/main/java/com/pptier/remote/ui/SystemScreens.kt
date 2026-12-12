@@ -32,6 +32,8 @@ internal fun Context.openAppSettings() = openFirst(
 
 internal fun Context.openWifiSettings() = openFirst(Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_SETTINGS))
 
+internal fun Context.openVpnSettings() = openFirst(Intent(Settings.ACTION_VPN_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+
 /** Android has no official way to open the hotspot page; this one works on most phones, the next page is one tap away from it. */
 internal fun Context.openHotspotSettings() = openFirst(
     Intent("android.settings.TETHER_SETTINGS"),

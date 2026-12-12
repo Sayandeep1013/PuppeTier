@@ -83,17 +83,25 @@ abstract class LaptopLink(protected val listener: Listener?) {
 
     suspend fun thumb(index: Int, key: String): ImageBitmap? {
         val cacheKey = "$key#$index"
-        pictures.get(cacheKey)?.let { return it }
-        var mine = false
-        val waiter = pictureWaiters.getOrPut(cacheKey) { mine = true; CompletableDeferred() }
-        if (mine && !write(JSONObject().put("t", "thumb").put("slide", index).put("key", key))) {
-            pictureWaiters.remove(cacheKey)
-            waiter.complete(null)
-            return null
+        while (true) {
+            pictures.get(cacheKey)?.let { return it }
+            var mine = false
+            val waiter = pictureWaiters.getOrPut(cacheKey) { mine = true; CompletableDeferred() }
+            if (mine) {
+                var sent = false
+                try {
+                    sent = write(JSONObject().put("t", "thumb").put("slide", index).put("key", key))
+                } finally {
+                    // Never asked for (the link is gone, or this request was cancelled): don't let anyone wait for it.
+                    if (!sent) { pictureWaiters.remove(cacheKey, waiter); waiter.cancel() }
+                }
+                if (!sent) return null
+            }
+            val arrived = withTimeoutOrNull(10_000) { waiter.join(); true } == true
+            if (!arrived) { pictureWaiters.remove(cacheKey, waiter); return null }
+            // Cancelled means whoever was asking gave up before it went out: ask for it ourselves.
+            if (!waiter.isCancelled) return waiter.await()
         }
-        val bmp = withTimeoutOrNull(10_000) { waiter.await() }
-        pictureWaiters.remove(cacheKey)
-        return bmp
     }
 
     /** The link is gone: nobody has to wait for an answer any more. */

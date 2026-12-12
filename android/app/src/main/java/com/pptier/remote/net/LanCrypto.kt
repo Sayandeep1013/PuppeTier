@@ -54,6 +54,13 @@ internal object LanCrypto {
         return out
     }
 
+    /**
+     * Who this phone is, for one laptop only. Over a network the hello goes out before the laptop has proved anything,
+     * so a fake one must not learn the id this phone uses over Bluetooth.
+     */
+    fun phoneId(installId: String, laptopId: String): String =
+        sha256("puppetier-phone|$installId|$laptopId".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }.take(32)
+
     /** The four digits both screens show. */
     fun code(secret: ByteArray, transcript: ByteArray): String {
         val b = hkdf(secret, transcript, "code", 4)

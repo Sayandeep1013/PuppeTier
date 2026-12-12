@@ -88,6 +88,7 @@ class LanLink(
             socket.tcpNoDelay = true
             socket.soTimeout = 10_000
             handshake()
+            hello.put("id", LanCrypto.phoneId(hello.getString("id"), dial.id))
             key?.let { hello.put("proof", LanCrypto.base64(LanCrypto.hmac(it, "phone".toByteArray(), transcript))) }
             sendFrame(hello)
             socket.soTimeout = 20_000 // the laptop pings every 3 s

@@ -59,6 +59,9 @@ class LaptopFinder(private val context: Context, private val scope: CoroutineSco
     private val toRead = Channel<String>(Channel.UNLIMITED)
     private var jobs = emptyList<Job>()
     private var running = false
+    /** On while connecting over Bluetooth: older phones fail to connect when they're searching at the same time. */
+    var held = false
+        set(value) { field = value; if (value) stop() }
 
     private val _laptops = MutableStateFlow<List<NearbyLaptop>>(emptyList())
     val laptops: StateFlow<List<NearbyLaptop>> = _laptops.asStateFlow()
@@ -88,7 +91,9 @@ class LaptopFinder(private val context: Context, private val scope: CoroutineSco
     }
 
     fun start(): Boolean {
+        if (!bluetoothOn) { stop(); return false }
         if (running) return true
+        if (held) return false
         val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: return false
         // Start clean: names still being read when the search last stopped are read again, laptops long gone are dropped.
         while (toRead.tryReceive().isSuccess) Unit
@@ -137,12 +142,14 @@ class LaptopFinder(private val context: Context, private val scope: CoroutineSco
     }
 
     fun stop() {
-        if (!running) return
-        running = false
-        _searching.value = false
-        runCatching { adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
-        jobs.forEach { it.cancel() }
-        jobs = emptyList()
+        if (running) {
+            running = false
+            _searching.value = false
+            runCatching { adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
+            jobs.forEach { it.cancel() }
+            jobs = emptyList()
+        }
+        // Nothing in the list can be reached any more.
         if (!bluetoothOn) {
             synchronized(entries) { entries.clear() }
             publish()

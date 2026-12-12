@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -175,10 +176,10 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
                 Text(
                     friendly.text,
                     style = MaterialTheme.typography.displaySmall,
-                    color = friendly.color,
+                    color = friendly.color.asText(),
                     textAlign = TextAlign.Center,
                     maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = MaterialTheme.typography.displaySmall.fontSize),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.displaySmall.fontSize),
                 )
             }
 
@@ -215,12 +216,7 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
                     action = "Turn on Bluetooth", onAction = { runCatching { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) } },
                     icon = R.drawable.ic_bluetooth,
                 )
-                locationOff -> InfoCard(
-                    "Turn on Location",
-                    "Android 11 and older only let apps find Bluetooth devices while Location is on. PuppeTier never looks up where you are.",
-                    action = "Open settings", onAction = { context.openLocationSettings() },
-                    icon = R.drawable.ic_bluetooth,
-                )
+                locationOff -> LocationCard()
             }
 
             SectionHeader("Laptops nearby", Modifier.padding(top = 4.dp))
@@ -242,8 +238,8 @@ fun HomeScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
             OtherWayCard(
                 icon = R.drawable.ic_keyboard,
                 title = "Laptop without PuppeTier?",
-                body = if (vm.bt.supported) "This phone becomes a Bluetooth keyboard: Next and Back on any computer"
-                else "A phone with Bluetooth and Android 9 or newer can be its keyboard. This one can't.",
+                body = if (vm.bt.supported) "This phone becomes a Bluetooth keyboard: Next and Back on any computer with Bluetooth"
+                else "A phone with Bluetooth and Android 9 or newer can be its keyboard. This one can't, so install PuppeTier on the laptop instead.",
                 onClick = vm::openKeyboard,
             )
         }
@@ -340,6 +336,18 @@ internal fun SearchingRow(text: String) {
     }
 }
 
+/** Android 11 and older: with Location off a Bluetooth search finds nothing, or doesn't even start. */
+@Composable
+internal fun LocationCard() {
+    val context = LocalContext.current
+    InfoCard(
+        "Turn on Location",
+        "Android 11 and older only let apps find Bluetooth devices while Location is on. PuppeTier never looks up where you are.",
+        action = "Open settings", onAction = { context.openLocationSettings() },
+        icon = R.drawable.ic_bluetooth,
+    )
+}
+
 /** Android 17 and newer: without this the phone can't hear laptops on its own network. */
 @Composable
 internal fun NetworkPermissionCard(permission: PermissionAsker) {
@@ -388,7 +396,7 @@ internal fun LaptopCard(laptop: NearbyLaptop, link: LinkState, onClick: () -> Un
                     name,
                     style = MaterialTheme.typography.titleLarge,
                     color = if (laptop.name != null) colors.onSurface else colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     when {
@@ -397,11 +405,12 @@ internal fun LaptopCard(laptop: NearbyLaptop, link: LinkState, onClick: () -> Un
                         else -> ways
                     },
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
             }
             if (busy) LoadingIndicator(Modifier.size(40.dp), color = accent)
-            else Box(Modifier.size(40.dp).background(accent.copy(alpha = 0.24f), CircleShape), contentAlignment = Alignment.Center) {
+            // With large text the name needs the room more than the arrow does.
+            else if (LocalDensity.current.fontScale < 1.5f) Box(Modifier.size(40.dp).background(accent.copy(alpha = 0.24f), CircleShape), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_next), null, tint = colors.onSurface, modifier = Modifier.size(20.dp))
             }
         }

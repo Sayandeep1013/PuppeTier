@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,10 +107,16 @@ fun ConnectScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValue
         }
     }
     val found = ui.nearby.filter { it.lan != null }
+    val vpn by produceState(false) {
+        while (true) {
+            value = withContext(Dispatchers.IO) { vm.lan.vpnOn() }
+            delay(2000)
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
         TopAppBar(
-            title = { Text("Wi-Fi, hotspot or USB cable", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = { BarTitle("Wi-Fi, hotspot or USB cable") },
             navigationIcon = {
                 IconButton(onClick = vm::openHome, shapes = IconButtonDefaults.shapes()) {
                     Icon(painterResource(R.drawable.ic_back), contentDescription = "Back to laptops nearby")
@@ -152,6 +160,14 @@ fun ConnectScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValue
                     action = "Open Wi-Fi settings", onAction = { context.openWifiSettings() },
                     icon = R.drawable.ic_wifi,
                 )
+            } else if (vpn && found.isEmpty()) {
+                InfoCard(
+                    "No laptop yet",
+                    "A VPN is on, and it can hide the laptop. Turn it off for now, or use Bluetooth.",
+                    action = "VPN settings", onAction = { context.openVpnSettings() },
+                    icon = R.drawable.ic_wifi,
+                    secondaryAction = "Use Bluetooth", onSecondary = vm::openHome,
+                )
             }
 
             SectionHeader("Laptops on this network", Modifier.padding(top = 4.dp))
@@ -160,13 +176,17 @@ fun ConnectScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValue
                 if (found.isEmpty()) {
                     if (searching) SearchingRow("Looking for laptops with PuppeTier…")
                     else Text("Not looking yet.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                    Text(
+                        "This needs the newest PuppeTier on the laptop. If it has no “Wi-Fi, hotspot or USB cable” section, update it there first.",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                    )
                 }
             }
 
             SectionHeader("Get on the same network", Modifier.padding(top = 4.dp))
-            NetworkWay(R.drawable.ic_wifi, "The same Wi-Fi", "Guest and office Wi-Fi often keeps devices apart. If the laptop doesn't show up, use a hotspot or cable.")
+            NetworkWay(R.drawable.ic_wifi, "The same Wi-Fi", "Guest and office Wi-Fi often keeps devices apart. If the laptop doesn't show up, use a hotspot or cable. A VPN on the phone or the laptop can hide them from each other too.")
             NetworkWay(
-                R.drawable.ic_hotspot, "This phone's hotspot", "Turn it on, then join it on the laptop like any Wi-Fi.",
+                R.drawable.ic_hotspot, "This phone's hotspot", "Turn it on, then join it on the laptop like any Wi-Fi. Laptop can't see it? Set the hotspot to 2.4 GHz.",
                 action = "Hotspot settings", onAction = { context.openHotspotSettings() },
             )
             NetworkWay(
@@ -229,11 +249,23 @@ private fun AddressCard(addresses: List<String>) {
                 "In PuppeTier on the laptop, click “Phone not showing up? Connect by address” and type this phone's address. Keep this screen open.",
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
             )
+            Text(
+                "Wi-Fi that keeps devices apart (guest, hotel, office) blocks this as well. There, use a hotspot or a cable.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+            )
             if (addresses.isEmpty()) {
                 Text("This phone has no address yet: it isn't on a network.", style = MaterialTheme.typography.bodyLarge)
             } else {
                 SelectionContainer {
-                    Column { addresses.forEach { Text(it, style = MaterialTheme.typography.headlineSmall, color = colors.primary) } }
+                    Column {
+                        addresses.forEach {
+                            // On one line, however large the text: an address broken in two is easy to copy wrong.
+                            Text(
+                                it, style = MaterialTheme.typography.headlineSmall, color = colors.primary, maxLines = 1,
+                                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.headlineSmall.fontSize),
+                            )
+                        }
+                    }
                 }
                 if (addresses.size > 1) {
                     Text("More than one? Try them one by one.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
@@ -266,7 +298,7 @@ private fun OlderHelper(ui: UiState, vm: RemoteViewModel) {
                 )
             }
             if (ui.laptops.isEmpty()) SearchingRow("Looking for the helper…")
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Gap)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
@@ -276,13 +308,13 @@ private fun OlderHelper(ui: UiState, vm: RemoteViewModel) {
                     shape = MaterialTheme.shapes.large,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { if (address.isNotBlank()) vm.connectManual(address) }),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 FilledTonalButton(
                     onClick = { vm.connectManual(address) },
                     enabled = address.isNotBlank() && ui.connecting == null,
                     shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.heightIn(min = 56.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 ) { Text("Connect") }
             }
         }
@@ -298,7 +330,7 @@ internal fun AskingDialog(vm: RemoteViewModel) {
         onDismissRequest = vm.lan::dismissAsking,
         icon = { Icon(painterResource(R.drawable.ic_laptop), null) },
         title = { Text("${laptop.name} wants to connect", textAlign = TextAlign.Center) },
-        text = { Text("Only connect if this is the laptop you're presenting on${laptop.pc?.let { " ($it)" }.orEmpty()}.") },
+        text = { Text("Only connect if this is the laptop you're presenting on${laptop.pc?.let { " ($it)" }.orEmpty()}.", Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { Button(onClick = vm::acceptAsking, shapes = ButtonDefaults.shapes()) { Text("Connect") } },
         dismissButton = { TextButton(onClick = vm.lan::dismissAsking, shapes = ButtonDefaults.shapes()) { Text("Not now") } },
     )
@@ -319,7 +351,7 @@ private fun WifiLaptopCard(laptop: Laptop, connecting: Boolean, enabled: Boolean
                 Icon(painterResource(R.drawable.ic_laptop), null, Modifier.size(24.dp), tint = colors.onSecondaryContainer)
             }
             Column(Modifier.weight(1f)) {
-                Text(laptop.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(laptop.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(if (connecting) "Connecting…" else laptop.host, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
             if (connecting) LoadingIndicator(Modifier.size(36.dp))
@@ -335,7 +367,7 @@ private fun PinDialog(laptop: Laptop, error: String?, onPin: (String) -> Unit, o
         icon = { Icon(painterResource(R.drawable.ic_laptop), null) },
         title = { Text("Connect to ${laptop.name}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.Gap)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.Gap)) {
                 Text("Type the PIN shown in the laptop helper's window.")
                 OutlinedTextField(
                     value = pin,

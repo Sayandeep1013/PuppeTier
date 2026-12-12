@@ -336,6 +336,11 @@ class LanFinder(private val context: Context, private val scope: CoroutineScope)
 
     // ---------------------------------------------------------------- this phone's addresses
 
+    /** A VPN on this phone can make Android drop everything from the local network: no laptop is heard then. */
+    fun vpnOn(): Boolean = runCatching {
+        connectivity?.let { cm -> cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) } == true
+    }.getOrDefault(false)
+
     /** The addresses a laptop on the same Wi-Fi, hotspot or cable can reach this phone at. Not the mobile network's. */
     @Suppress("DEPRECATION")
     fun addresses(): List<String> {
@@ -354,7 +359,9 @@ class LanFinder(private val context: Context, private val scope: CoroutineScope)
                         nif.name !in elsewhere && MOBILE.none { nif.name.startsWith(it) }
                 }
                 .flatMap { it.inetAddresses.toList() }
-                .filter { it is Inet4Address && it.isSiteLocalAddress }
+                .filter { it is Inet4Address && !it.isLoopbackAddress && !it.isLinkLocalAddress && !it.isAnyLocalAddress }
+                // Home networks first; some campuses hand out public or 100.64.x addresses.
+                .sortedBy { !it.isSiteLocalAddress }
                 .mapNotNull { it.hostAddress }
                 .distinct()
         }.getOrDefault(emptyList())
@@ -363,7 +370,7 @@ class LanFinder(private val context: Context, private val scope: CoroutineScope)
     private companion object {
         const val TAG = "PPTierLan"
         const val PORT = 41235
-        val MOBILE = listOf("rmnet", "ccmni", "pdp", "wwan", "v4-", "clat", "tun", "ppp", "dummy")
+        val MOBILE = listOf("rmnet", "ccmni", "pdp", "wwan", "v4-", "clat", "seth", "epdg", "ipsec", "tun", "tap", "wg", "ppp", "dummy")
         private val random = SecureRandom()
 
         fun randomHex(): String = ByteArray(8).also(random::nextBytes).joinToString("") { "%02x".format(it) }

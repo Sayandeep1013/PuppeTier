@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pptier.remote.bt.BluetoothKeyboard
+import com.pptier.remote.bt.BluetoothKeyboard.Status
 import com.pptier.remote.net.Auth
 import com.pptier.remote.net.BleLink
 import com.pptier.remote.net.Discovery
@@ -72,6 +73,8 @@ data class UiState(
     /** How this phone is connected right now. */
     val way: Way? = null,
     val online: Boolean = false,
+    /** While reconnecting: what the presenter can do, when waiting alone won't help. */
+    val reconnectHint: String? = null,
     val view: RemoteView? = null,
     val clockOffset: Long = 0,
     val volumeKeys: Boolean = true,
@@ -119,6 +122,8 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
     private var autoConnect = true
     private var findingSince = 0L
     private var inFront = false
+    /** The laptop called this phone by its address: it may not be heard on the network at all. */
+    private var byAddress = false
 
     init {
         updater.checkQuietly()
@@ -141,6 +146,16 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
                 connectToLast()
             }
         }
+        viewModelScope.launch {
+            // Start in keyboard mode next time, but only once this phone has shown it can be a keyboard.
+            bt.status.collect { status ->
+                if (_ui.value.screen == Screen.Keyboard) when (status) {
+                    Status.Ready, is Status.Connected -> prefs.mode = "keyboard"
+                    Status.Unsupported -> prefs.mode = "app"
+                    else -> Unit
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- modes
@@ -157,7 +172,6 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun openKeyboard() {
-        prefs.mode = "keyboard"
         closeLink()
         stopFinding()
         dropHelper()
@@ -176,12 +190,14 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
     /** The app came to the front or went to the background: searching costs battery, so only search in front. */
     fun onFront() {
         inFront = true
+        bt.inFront = true
         startFinding()
         if (_ui.value.screen == Screen.Connect && _ui.value.helperOpen && scanJob?.isActive != true) startScan()
     }
 
     fun onBackground() {
         inFront = false
+        bt.inFront = false
         stopFinding()
         scanJob?.cancel()
     }
@@ -247,12 +263,18 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Connecting this way won't make the laptop ask for Allow. */
     private fun isAllowed(laptop: NearbyLaptop, way: Way): Boolean = when (way) {
         Way.Bluetooth -> laptop.name != null && prefs.allowedOverBluetooth(laptop.name)
-        Way.Wifi -> laptop.lan != null && prefs.linkKey(laptop.lan.id) != null
+        Way.Wifi -> laptop.lan != null && prefs.linkKeyGood(laptop.lan.id)
+    }
+
+    /** Is there any way left to get back to this laptop without it asking for Allow? */
+    private fun mayReturn(laptop: NearbyLaptop): Boolean {
+        val id = laptop.lan?.id ?: laptop.name?.let(prefs::lanId)
+        return isAllowed(laptop, Way.Bluetooth) || (id != null && prefs.linkKeyGood(id))
     }
 
     // ---------------------------------------------------------------- connecting to PuppeTier for Windows
 
-    private enum class Outcome { Answered, NoAnswer, NotReached }
+    private enum class Outcome { Answered, NotAllowed, NoAnswer, NotReached }
 
     /**
      * Connects to a laptop in the best way there is, then in the other one if that fails.
@@ -266,6 +288,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         linkJob = viewModelScope.launch {
             val tried = mutableSetOf<Way>()
             var outcome = Outcome.NotReached
+            var mustAllow = false
             while (true) {
                 // Look again each time: the other way may have shown up meanwhile.
                 val now = _ui.value.nearby.firstOrNull(laptop::isSame) ?: laptop
@@ -273,26 +296,29 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
                 tried += way
                 _ui.update { it.copy(link = LinkState.Connecting(now.label, way)) }
                 val started = System.currentTimeMillis()
-                outcome = attempt(now, way)
+                outcome = attempt(now, way, quiet = auto)
                 // Android's first Bluetooth connection sometimes fails for no reason: once more, unless that was
                 // a long wait and Wi-Fi can take over.
                 val quick = System.currentTimeMillis() - started < 6000
                 if (outcome == Outcome.NotReached && way == Way.Bluetooth && (quick || only != null || now.lan == null)) {
                     delay(600)
-                    outcome = attempt(now, way)
+                    outcome = attempt(now, way, quiet = auto)
                 }
                 if (outcome == Outcome.Answered) return@launch
+                if (outcome == Outcome.NotAllowed) mustAllow = true
             }
             autoConnect = false
-            _ui.update { it.copy(link = LinkState.Failed(whyNot(laptop.label, outcome, tried))) }
+            _ui.update { it.copy(link = LinkState.Failed(if (mustAllow) "${laptop.label} needs to allow this phone again. Tap it in the list, then click Allow on the laptop." else whyNot(laptop.label, outcome, tried))) }
         }
     }
 
     private fun whyNot(laptop: String, outcome: Outcome, tried: Set<Way>) = when {
         outcome == Outcome.NoAnswer ->
             "$laptop didn't answer. Quit PuppeTier on the laptop (tray icon → Quit), open it again, then retry."
+        tried.size > 1 ->
+            "Couldn't connect to $laptop, over Bluetooth or over Wi-Fi. Is PuppeTier still open on it? If it is, try this phone's hotspot or a USB cable, or type this phone's address on the laptop: open “Wi-Fi, hotspot or USB cable” here to see it."
         tried == setOf(Way.Wifi) ->
-            "Couldn't connect to $laptop over Wi-Fi. Guest and office Wi-Fi often keeps devices apart: try this phone's hotspot or a USB cable."
+            "This phone sees $laptop, but the laptop couldn't get through. A firewall or a guest Wi-Fi can block that. Type this phone's address on the laptop (it's under “Still not there?” on the Wi-Fi screen), or use this phone's hotspot or a USB cable."
         else ->
             "Couldn't connect to $laptop. Is PuppeTier still open on it? You can also use Wi-Fi, a hotspot or a USB cable."
     }
@@ -304,7 +330,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         closeLink()
         _ui.update { it.copy(link = LinkState.Connecting(dial.name, Way.Wifi)) }
         linkJob = viewModelScope.launch {
-            val events = LinkEvents(laptop, Way.Wifi)
+            val events = LinkEvents(laptop, Way.Wifi, called = true)
             val l = wifiLink(dial, events)
             if (l == null || greet(l, events) != Outcome.Answered) {
                 _ui.update { it.copy(link = LinkState.Failed("${dial.name} hung up. Click Connect on the laptop once more.")) }
@@ -318,14 +344,27 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(link = LinkState.Idle) }
     }
 
-    /** One try, one way. The laptop must answer the hello: being connected isn't enough. */
-    private suspend fun attempt(laptop: NearbyLaptop, way: Way, patience: Long = 20_000): Outcome {
-        val events = LinkEvents(laptop, way)
+    /**
+     * One try, one way. The laptop must answer the hello: being connected isn't enough.
+     * @param quiet nobody tapped: a laptop that wants to ask for Allow counts as "no" for this way.
+     */
+    private suspend fun attempt(laptop: NearbyLaptop, way: Way, quiet: Boolean, patience: Long = 20_000): Outcome {
+        val dial = if (way == Way.Wifi) laptop.lan?.let { lan.takeAsking(it.id) } else null
+        val events = LinkEvents(laptop, way, quiet, called = dial != null)
         val l = when (way) {
             Way.Bluetooth -> laptop.ble?.takeIf { bt.hasPermission() && finder.bluetoothOn }?.let(finder::device)?.let { BleLink(app, it, events) }
-            Way.Wifi -> laptop.lan?.let { peer -> lan.takeAsking(peer.id) ?: lan.call(peer.id) }?.let { wifiLink(it, events) }
+            Way.Wifi -> (dial ?: laptop.lan?.let { lan.call(it.id) })?.let { wifiLink(it, events) }
         } ?: return Outcome.NotReached
-        return greet(l, events, patience)
+        if (way == Way.Wifi) return greet(l, events, patience)
+        var outcome = Outcome.NotReached
+        finder.held = true
+        try {
+            outcome = greet(l, events, patience)
+        } finally {
+            finder.held = false
+            if (outcome != Outcome.Answered) startFinding() // also when the user cancelled; only on screens that list laptops
+        }
+        return outcome
     }
 
     private fun wifiLink(dial: LanDial, events: LinkEvents): LaptopLink? = runCatching {
@@ -340,7 +379,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         if (answered) return Outcome.Answered
         if (link === l) link = null
         l.close()
-        return if (opened) Outcome.NoAnswer else Outcome.NotReached
+        return if (events.mustAllow) Outcome.NotAllowed else if (opened) Outcome.NoAnswer else Outcome.NotReached
     }
 
     private fun hello() = JSONObject()
@@ -350,13 +389,32 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         .put("device", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}")
 
     /** What one link reports, passed on to the main thread and only while it's still the link in use. */
-    private inner class LinkEvents(private val laptop: NearbyLaptop, private val way: Way) : LaptopLink.Listener {
+    private inner class LinkEvents(
+        private val laptop: NearbyLaptop,
+        private val way: Way,
+        private val quiet: Boolean = false,
+        private val called: Boolean = false,
+    ) : LaptopLink.Listener {
+        /** A quiet attempt ended because the laptop wants to ask its user first. */
+        var mustAllow = false
+            private set
+
         /** True once the laptop answered the hello, whatever it said. False if it hung up first. */
         val answered = CompletableDeferred<Boolean>()
 
         override fun onAuth(link: LaptopLink, auth: Auth) = onMain(link) {
-            this@RemoteViewModel.onAuth(laptop, way, auth)
-            answered.complete(true)
+            // Over a network a "no" proves nothing about who said it, so it doesn't end a talk either.
+            if (quiet && !answered.isCompleted && (auth.state == "pending" || (way == Way.Wifi && auth.state == "denied"))) {
+                doubt(laptop.copy(name = auth.laptop.ifBlank { laptop.label }), way)
+                mustAllow = true
+                this@RemoteViewModel.link = null
+                link.close()
+                answered.complete(false)
+            } else {
+                if (auth.state == "ok") byAddress = called
+                this@RemoteViewModel.onAuth(laptop, way, auth)
+                answered.complete(true)
+            }
         }
 
         override fun onView(link: LaptopLink, view: RemoteView) = onMain(link) { this@RemoteViewModel.onView(view) }
@@ -372,6 +430,14 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The laptop wants to ask about this phone (again): don't connect this way by ourselves until it has said yes. */
+    private fun doubt(laptop: NearbyLaptop, way: Way) {
+        val name = laptop.name ?: return
+        if (way == Way.Bluetooth) prefs.setAllowedOverBluetooth(name, false)
+        // "Forget" on the laptop covers both ways, so what Bluetooth says counts for Wi-Fi too.
+        (laptop.lan?.id ?: prefs.lanId(name))?.let { prefs.doubtLinkKey(it, true) }
+    }
+
     private fun onAuth(found: NearbyLaptop, way: Way, auth: Auth) {
         val name = auth.laptop.ifBlank { found.label }
         val laptop = found.copy(name = name, color = auth.color ?: found.color, pc = auth.pc ?: found.pc)
@@ -382,19 +448,20 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
                 prefs.mode = "app"
                 prefs.lastPc = name
                 prefs.saveWay(name, way)
+                if (way == Way.Wifi) laptop.lan?.let { prefs.saveLanId(name, it.id); prefs.doubtLinkKey(it.id, false) }
                 autoConnect = true
                 stopFinding()
                 dropHelper()
                 _ui.update {
                     it.copy(
-                        screen = Screen.Remote, link = LinkState.Idle, online = true, way = way, askPinFor = null,
+                        screen = Screen.Remote, link = LinkState.Idle, online = true, reconnectHint = null, way = way, askPinFor = null,
                         laptop = Laptop(name, laptop.pc ?: name, 0), laptopColor = auth.color,
                     )
                 }
                 watch(laptop)
             }
             "pending" -> {
-                if (way == Way.Bluetooth) prefs.setAllowedOverBluetooth(name, false) else laptop.lan?.let { prefs.forgetLinkKey(it.id) }
+                doubt(laptop, way)
                 watch(laptop, waiting = true)
                 // "Forget" was clicked on the laptop while presenting: this phone has to be allowed again.
                 val wasRemote = _ui.value.screen == Screen.Remote
@@ -423,7 +490,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         val state = _ui.value
         if (state.screen == Screen.Remote) {
             // Out of range or the laptop slept: keep trying quietly while the presenter carries on.
-            _ui.update { it.copy(online = false) }
+            _ui.update { it.copy(online = false, reconnectHint = null) }
             reconnect(laptop)
         } else if (state.link is LinkState.WaitingForAllow) {
             _ui.update { it.copy(link = LinkState.Failed("${laptop.label} closed the connection.")) }
@@ -455,28 +522,42 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /**
      * The connection dropped while presenting: try again until it works, over Wi-Fi or Bluetooth, whichever reaches the
-     * laptop. Only ways the laptop already allowed, so it never asks anything in the middle of a talk.
+     * laptop. Only ways the laptop already allowed, so it never asks anything in the middle of a talk. Nothing the laptop
+     * answers here ends the talk on this phone, except "blocked" over Bluetooth.
      */
     private fun reconnect(laptop: NearbyLaptop) {
         linkJob?.cancel()
         linkJob = viewModelScope.launch {
             var tries = 0
+            val since = System.currentTimeMillis()
             while (_ui.value.screen == Screen.Remote && link == null) {
+                if (inFront) lan.start()
+                // The laptop may have a new Bluetooth address, or was never seen over Bluetooth: look for it by name.
+                val look = inFront && (tries >= 3 || laptop.ble == null) && bt.hasPermission() && finder.start()
                 delay(if (tries == 0) 500L else 2000L)
-                if (inFront) {
-                    lan.start()
-                    // The laptop may have a new Bluetooth address, or was never seen over Bluetooth: look for it by name.
-                    if ((tries >= 3 || laptop.ble == null) && bt.hasPermission()) finder.start()
+                // That search is off while connecting over Bluetooth, so give it some time first.
+                if (look) for (i in 1..8) {
+                    val seen = _ui.value.nearby.firstOrNull(laptop::isSame)
+                    val calling = lan.asking.value?.id
+                    if (seen != null || (calling != null && calling == laptop.lan?.id)) break
+                    delay(500)
                 }
                 tries++
                 val now = _ui.value.nearby.firstOrNull(laptop::isSame)
                 val target = laptop.copy(ble = now?.ble ?: laptop.ble, lan = now?.lan ?: laptop.lan)
+                val hint = when {
+                    !mayReturn(target) -> "${target.label} needs to allow this phone again: tap Switch laptop in the ⋮ menu, then tap it in the list."
+                    byAddress && now?.lan == null && System.currentTimeMillis() - since > 10_000 ->
+                        "Click Connect on the laptop again, with this phone's address. If the laptop went to sleep, wake it up first."
+                    else -> null
+                }
+                _ui.update { it.copy(reconnectHint = hint) }
                 val wifiAllowed = isAllowed(target, Way.Wifi)
                 val wifiHere = now?.lan != null || (target.lan != null && lan.asking.value?.id == target.lan.id)
-                if (wifiAllowed && wifiHere && attempt(target, Way.Wifi) == Outcome.Answered) return@launch
+                if (wifiAllowed && wifiHere && attempt(target, Way.Wifi, quiet = true) == Outcome.Answered) return@launch
                 if (target.ble != null && isAllowed(target, Way.Bluetooth)) {
-                    // Out of Bluetooth range, don't wait long when Wi-Fi could take over.
-                    if (attempt(target, Way.Bluetooth, patience = if (wifiAllowed) 6000 else 20_000) == Outcome.Answered) return@launch
+                    // Out of Bluetooth range, don't wait long when the laptop is there on Wi-Fi right now.
+                    if (attempt(target, Way.Bluetooth, quiet = true, patience = if (wifiAllowed && now?.lan != null) 6000 else 20_000) == Outcome.Answered) return@launch
                 }
             }
         }
