@@ -29,6 +29,13 @@ Check 'Ready over the network' ($window -match 'Ready on ')
 Check 'Says where to get the phone app' ($window -match 'github.com/Sayandeep1013/PuppeTier')
 Check 'Settings are saved in a folder with other letters' (Test-Path (Join-Path $env:PUPPETIER_DATA 'settings.json'))
 
+foreach ($b in 'Open Windows Wi-Fi settings', 'Open Windows mobile hotspot settings') {
+  Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+  & "$here\window.ps1" -Click $b; Start-Sleep 8
+  Check "The button '$b' works" ([bool](Get-Process SystemSettings -ErrorAction SilentlyContinue))
+}
+Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
+
 $allow = Start-Job { param($d) for ($i = 0; $i -lt 150; $i++) { Start-Sleep 1; $r = & "$d\window.ps1" -Click Allow; if ($r -match 'pressed') { return $r } }; 'never asked' } -ArgumentList $here
 $steps = if ($Impress) { 'wait:view,start,next,next,next,back,goto:1,thumbs,blank,blank,stop' } else { 'wait:view,timer,wait:2' }
 if ($Impress) {

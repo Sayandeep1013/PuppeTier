@@ -206,6 +206,7 @@ public partial class MainWindow : FluentWindow
         BluetoothIcon.Symbol = !bluetoothReady ? SymbolRegular.BluetoothDisabled24 : phones.Any(p => p.Authed && p.Via == "Bluetooth") ? SymbolRegular.BluetoothConnected24 : SymbolRegular.Bluetooth24;
         // The how-to steps are for the first time; once a phone is allowed they only take up room.
         StepsSection.Visibility = app.Settings.KnownPhones().Any(p => p.Allowed) ? Visibility.Collapsed : Visibility.Visible;
+        LanGetApp.Visibility = StepsSection.Visibility;
         if (connected > connectedCount) Celebrate();
         connectedCount = connected;
         HeroGlyph.Symbol = connected > 0 ? SymbolRegular.PhoneLaptop24 : SymbolRegular.Laptop24;

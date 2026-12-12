@@ -232,7 +232,7 @@
                                     <ui:TextBlock Text="The same Wi-Fi" Style="{StaticResource RowTitle}" />
                                     <ui:TextBlock Text="Join the Wi-Fi your phone is on. A PC plugged into the same router counts too. Guest, hotel and office Wi-Fi often keeps devices apart." Style="{StaticResource RowCaption}" />
                                 </StackPanel>
-                                <ui:Button Grid.Column="2" Content="Wi-Fi settings" Tag="ms-settings:network-wifi" Click="WindowsSettings_Click" VerticalAlignment="Center" Margin="16,0,0,0"
+                                <ui:Button Grid.Column="2" Content="Wi-Fi settings" Tag="ms-settings:network-wifi" Click="WindowsSettings_Click" VerticalAlignment="Center" Margin="16,0,0,0" MinWidth="120"
                                            AutomationProperties.Name="Open Windows Wi-Fi settings" />
                             </Grid>
                             <Grid Margin="0,16,0,0">
@@ -244,9 +244,9 @@
                                 <ui:SymbolIcon Symbol="Phone24" FontSize="20" Margin="0,2,12,0" VerticalAlignment="Top" />
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <ui:TextBlock Text="Your phone's hotspot" Style="{StaticResource RowTitle}" />
-                                    <ui:TextBlock Text="Turn the hotspot on on the phone, then join it on this laptop like any Wi-Fi. Works almost anywhere." Style="{StaticResource RowCaption}" />
+                                    <ui:TextBlock Text="Switch on the phone's hotspot, then join it on this laptop like any Wi-Fi. Works almost anywhere." Style="{StaticResource RowCaption}" />
                                 </StackPanel>
-                                <ui:Button Grid.Column="2" Content="Join it" Tag="ms-settings:network-wifi" Click="WindowsSettings_Click" VerticalAlignment="Center" Margin="16,0,0,0"
+                                <ui:Button Grid.Column="2" Content="Join it" Tag="ms-settings:network-wifi" Click="WindowsSettings_Click" VerticalAlignment="Center" Margin="16,0,0,0" MinWidth="120"
                                            AutomationProperties.Name="Join the phone's hotspot in Windows Wi-Fi settings" />
                             </Grid>
                             <Grid Margin="0,16,0,0">
@@ -258,7 +258,7 @@
                                 <ui:SymbolIcon Symbol="UsbPlug24" FontSize="20" Margin="0,2,12,0" VerticalAlignment="Top" />
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <ui:TextBlock Text="A USB cable" Style="{StaticResource RowTitle}" />
-                                    <ui:TextBlock Text="Plug the phone into this laptop. On the phone, turn on USB tethering (in its hotspot settings)." Style="{StaticResource RowCaption}" />
+                                    <ui:TextBlock Text="Plug the phone into this laptop. Then switch on USB tethering in the phone's hotspot settings." Style="{StaticResource RowCaption}" />
                                 </StackPanel>
                             </Grid>
                             <Grid Margin="0,16,0,0">
@@ -270,13 +270,14 @@
                                 <ui:SymbolIcon Symbol="Laptop24" FontSize="20" Margin="0,2,12,0" VerticalAlignment="Top" />
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <ui:TextBlock Text="This laptop's hotspot" Style="{StaticResource RowTitle}" />
-                                    <ui:TextBlock Text="Turn it on here, then join it on the phone. Windows only offers it while this laptop is online." Style="{StaticResource RowCaption}" />
+                                    <ui:TextBlock Text="Switch it on here, then join it on the phone. Windows only offers it while this laptop is online." Style="{StaticResource RowCaption}" />
                                 </StackPanel>
-                                <ui:Button Grid.Column="2" Content="Turn it on" Tag="ms-settings:network-mobilehotspot" Click="WindowsSettings_Click" VerticalAlignment="Center" Margin="16,0,0,0"
+                                <ui:Button Grid.Column="2" Content="Turn it on" Tag="ms-settings:network-mobilehotspot" Click="WindowsSettings_Click" VerticalAlignment="Center" Margin="16,0,0,0" MinWidth="120"
                                            AutomationProperties.Name="Open Windows mobile hotspot settings" />
                             </Grid>
                         </StackPanel>
                         <ui:TextBlock x:Name="LanStep2" FontTypography="BodyStrong" TextWrapping="Wrap" Margin="0,20,0,0" />
+                        <ui:TextBlock x:Name="LanGetApp" Text="No PuppeTier on the phone yet? Get it under “Connect a phone” below." Style="{StaticResource RowCaption}" />
                         <ui:TextBlock Text="3. Check that both screens show the same 4 digits, and click Allow here." FontTypography="BodyStrong" TextWrapping="Wrap" Margin="0,12,0,0" />
                         <ui:TextBlock Text="Only the first time. It works without internet, but both apps need version 1.1 or newer." Style="{StaticResource RowCaption}" />
                         <Grid Margin="0,20,0,0">
