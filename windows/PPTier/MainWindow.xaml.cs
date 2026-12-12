@@ -35,6 +35,7 @@ public partial class MainWindow : FluentWindow
     private readonly DispatcherTimer confirmTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer noteTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer helpTimer = new() { Interval = TimeSpan.FromSeconds(6) };
+    private bool openedHelp;
     private bool closingConfirmed;
 
     public MainWindow(App app)
@@ -79,7 +80,7 @@ public partial class MainWindow : FluentWindow
         helpTimer.Tick += (_, _) =>
         {
             helpTimer.Stop();
-            if (!app.Ble.Ready && app.Settings.Lan && !app.Hub.Phones.Any(p => p.Authed)) LanCard.IsExpanded = true;
+            if (!app.Ble.Ready && app.Settings.Lan && !app.Hub.Phones.Any(p => p.Authed)) LanCard.IsExpanded = openedHelp = true;
         };
         helpTimer.Start();
         LanCard.Expanded += (_, _) => LanHint.Visibility = Visibility.Collapsed;
@@ -207,7 +208,11 @@ public partial class MainWindow : FluentWindow
         // The how-to steps are for the first time; once a phone is allowed they only take up room.
         StepsSection.Visibility = app.Settings.KnownPhones().Any(p => p.Allowed) ? Visibility.Collapsed : Visibility.Visible;
         LanGetApp.Visibility = StepsSection.Visibility;
-        if (connected > connectedCount) Celebrate();
+        if (connected > connectedCount)
+        {
+            Celebrate();
+            if (openedHelp) LanCard.IsExpanded = openedHelp = false; // it did its job
+        }
         connectedCount = connected;
         HeroGlyph.Symbol = connected > 0 ? SymbolRegular.PhoneLaptop24 : SymbolRegular.Laptop24;
 

@@ -40,7 +40,8 @@ It connects over **Bluetooth**, with no pairing. No Bluetooth on the laptop? The
 **PuppeTier for Windows** is one small app that waits in the tray.
 
 - Shows the laptop's name, so you know which one you're connecting to.
-- **Status:** the ways phones can reach it, and what it's driving right now, e.g. *LibreOffice Impress · slide 2 of 6*.
+- **Ways to connect**, right at the top: Bluetooth, the same Wi-Fi, a hotspot or a USB cable, with steps and buttons that open the right Windows settings.
+- **Status:** what it's driving right now, e.g. *LibreOffice Impress · slide 2 of 6*.
 - **Phones:** every phone you allowed. **Forget** or **Unblock** any time.
 - **Start with Windows**, and **keep running** when you close the window.
 - **Updates** install themselves: signed, checked, restarted in seconds.

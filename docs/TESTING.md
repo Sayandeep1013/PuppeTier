@@ -43,7 +43,8 @@ Download both apps from **https://github.com/Sayandeep1013/PuppeTier/releases/la
 | A1 | Laptop: download `PuppeTier.exe`, put it on the Desktop and double-click it. If you see "Windows protected your PC", click **More info → Run anyway**. If there is no *Run anyway*, stop and tell us: see [Windows won't run it](GUIDE.md#windows-wont-run-puppetierexe). | A window opens with a two-word name (e.g. *Orange Guava*) and a green dot with **Ready**. The whole window fits on the screen, close button included. |
 | A2 | Phone: download and install `PuppeTier-Android.apk`. Allow *Install unknown apps* when asked. If **Play Protect** asks, tap **Scan app**, then **Install**. Samsung: first switch off **Settings → Security and privacy → Auto Blocker**, and switch it back on afterwards. | The app installs. |
 | A3 | Open PuppeTier on the phone. Allow *Nearby devices* (on Android 8 to 11: *Location*, and switch Location on), and turn Bluetooth on if asked. | The phone shows its own name (e.g. *Green Radish*) with a slowly pulsing shape. |
-| A4 | Look at the whole home screen on the phone, and at **Ways to connect** on the laptop. | Phone: **Wi-Fi, hotspot or USB cable** and **Laptop without PuppeTier?** are both there, even with Bluetooth off. Laptop: both **Bluetooth** and **Wi-Fi, hotspot or USB cable**, each saying if it's ready. |
+| A4 | Look at the whole home screen on the phone, and at **Ways to connect** on the laptop. | Phone: **Wi-Fi, hotspot or USB cable** and **Laptop without PuppeTier?** are both there, even with Bluetooth off. Laptop: both **Bluetooth** and **Wi-Fi, hotspot or USB cable** are in view without scrolling, each saying if it's ready. |
+| A5 | On the laptop, click **Wi-Fi, hotspot or USB cable**. Try its buttons (*Wi-Fi settings*, *Join it*, *Turn it on*). | It opens and explains the same Wi-Fi, your phone's hotspot, a USB cable and this laptop's hotspot. Each button opens the right Windows settings page. Without Bluetooth, it's already open after a few seconds. |
 
 ## B. Connect over Bluetooth (3 min)
 
@@ -61,7 +62,7 @@ No Bluetooth on the laptop? Skip to [W](#w-other-ways-to-connect-8-min), then co
 
 Do as many as you can. Over each of these the laptop asks to **Allow** once more, and **both screens show the same 4 digits**. Windows shouldn't show a firewall question: tell us if it does.
 
-To test one way at a time, turn **Bluetooth off on the phone** first. On the phone, tap **Wi-Fi, hotspot or USB cable**. That screen explains each way too.
+To test one way at a time, turn **Bluetooth off on the phone** first. On the phone, tap **Wi-Fi, hotspot or USB cable**. That screen explains each way too, and so does **Wi-Fi, hotspot or USB cable** on the laptop.
 
 | # | Do this | ✅ Expect |
 |---|---|---|
@@ -153,7 +154,7 @@ Phone + Android version:
 Laptop + Windows version:
 Presentation app: PowerPoint / Impress / Google Slides / other
 
-A1 A2 A3 A4:
+A1 A2 A3 A4 A5:
 B1 B2 B3 B4 B5:
 W1 W2 W3 W4 W5 W6 W7 W8:
 C0 C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17:

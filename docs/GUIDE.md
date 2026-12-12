@@ -66,7 +66,9 @@ You only do this once. Next time, open PuppeTier on the phone and it reconnects 
 
 ### Over Wi-Fi, a hotspot or a USB cable
 
-Use this when the laptop has no Bluetooth, or Bluetooth won't connect. Both apps need version 1.1.0 or newer. On the phone, tap **Wi-Fi, hotspot or USB cable**, then pick one:
+Use this when the laptop has no Bluetooth, or Bluetooth won't connect. Both apps need version 1.1.0 or newer. **If the laptop app has no *Wi-Fi, hotspot or USB cable* under *Ways to connect*, it's an older version: [update it](#8-updates).**
+
+Both apps show these steps. On the laptop, click **Wi-Fi, hotspot or USB cable** near the top of the window: its buttons open the right Windows settings. On the phone, tap **Wi-Fi, hotspot or USB cable**, then pick one:
 
 | Way | What to do | Good to know |
 |---|---|---|
@@ -150,7 +152,7 @@ You get NEXT and BACK (arrow keys), **Start** (F5), **From this slide** (Shift+F
 | Part | What it does |
 |---|---|
 | **THIS LAPTOP IS** Orange Guava | The name phones see. The colour and shape match on the phone. |
-| **Ways to connect** | If **Bluetooth** and **Wi-Fi, hotspot or USB cable** are ready. You can switch the second one off. **Connect by address** is here too. |
+| **Ways to connect** | If **Bluetooth** and **Wi-Fi, hotspot or USB cable** are ready. Click the second one for the steps, with buttons that open the right Windows settings. You can also switch it off there. **Connect by address** is here too. |
 | **Slides** | What PuppeTier is driving, for example *Impress · Talk.pptx · slide 3 of 12*. |
 | **Phones** | Every phone that ever asked. **Forget** makes it ask again next time. **Unblock** undoes a Block. |
 | **Settings** | **Start with Windows** starts PuppeTier quietly at sign-in. **Keep running when I close this window** keeps it in the tray. |
