@@ -73,10 +73,13 @@ class BluetoothKeyboard(private val context: Context) {
     private var hid: BluetoothHidDevice? = null
     private var proxyRequested = false
     private var registered = false
+    private var registeringSince = 0L
     private var connected: BluetoothDevice? = null
     private var receiverOn = false
     private var wantScan = false
     private var pairingActive = false
+    /** Tries left to get back to a laptop that dropped out by itself (out of range, asleep). */
+    @Volatile private var returnsLeft = 0
     private val found = LinkedHashMap<String, BluetoothDevice>()
 
     val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && adapter != null
@@ -110,6 +113,14 @@ class BluetoothKeyboard(private val context: Context) {
             else if (_status.value !is Status.Pairing && _status.value !is Status.Connecting) _status.value = Status.Ready
             return
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && hid != null) {
+            // Android takes the keyboard role away while the app is in the background: ask for it again.
+            if (System.currentTimeMillis() - registeringSince > 5000) {
+                _status.value = Status.Starting
+                register()
+            }
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !proxyRequested) {
             _status.value = Status.Starting
             proxyRequested = a.getProfileProxy(context, serviceListener, BluetoothProfile.HID_DEVICE)
@@ -118,6 +129,7 @@ class BluetoothKeyboard(private val context: Context) {
     }
 
     fun stop() {
+        stayAway()
         stopScan()
         endPairing()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
@@ -125,7 +137,7 @@ class BluetoothKeyboard(private val context: Context) {
         runCatching { hid?.let { adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, it) } }
         if (receiverOn) runCatching { context.unregisterReceiver(systemReceiver) }
         receiverOn = false
-        hid = null; registered = false; connected = null; proxyRequested = false
+        hid = null; registered = false; connected = null; proxyRequested = false; registeringSince = 0L
     }
 
     fun refreshHosts() {
@@ -212,14 +224,36 @@ class BluetoothKeyboard(private val context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !hasPermission()) return
         val h = hid ?: return
         val device = adapter?.getRemoteDevice(host.address) ?: return
+        stayAway()
         connected?.let { if (it.address != host.address) h.disconnect(it) }
         _status.value = Status.Connecting(host)
         if (!h.connect(device)) _status.value = Status.Failed("Couldn't reach ${host.name}. Is its Bluetooth on?")
     }
 
     fun disconnect() {
+        stayAway()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !hasPermission()) return
         connected?.let { hid?.disconnect(it) }
+    }
+
+    private fun stayAway() {
+        returnsLeft = 0
+        main.removeCallbacks(comeBack)
+    }
+
+    /** The laptop dropped out by itself: a computer never calls a keyboard back, so the phone has to. */
+    private val comeBack = Runnable {
+        if (returnsLeft <= 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !hasPermission()) return@Runnable
+        val target = lastDevice()
+        if (target == null || !registered || connected != null || _status.value !is Status.Ready) return@Runnable
+        returnsLeft--
+        _status.value = Status.Connecting(target.toHost())
+        if (hid?.connect(target) != true) { _status.value = Status.Ready; comeBackSoon() }
+    }
+
+    private fun comeBackSoon() {
+        main.removeCallbacks(comeBack)
+        if (returnsLeft > 0) main.postDelayed(comeBack, 3000)
     }
 
     fun dismissError() {
@@ -273,7 +307,7 @@ class BluetoothKeyboard(private val context: Context) {
         }
 
         override fun onServiceDisconnected(profile: Int) {
-            hid = null; registered = false; connected = null; proxyRequested = false
+            hid = null; registered = false; connected = null; proxyRequested = false; registeringSince = 0L
             _status.value = Status.Starting
         }
     }
@@ -284,7 +318,9 @@ class BluetoothKeyboard(private val context: Context) {
             "PuppeTier Remote", "Presentation remote", "PuppeTier",
             BluetoothHidDevice.SUBCLASS1_KEYBOARD, KEYBOARD_DESCRIPTOR,
         )
+        registeringSince = System.currentTimeMillis()
         val ok = runCatching { hid?.registerApp(sdp, null, null, io, callback) ?: false }.getOrDefault(false)
+        if (!ok) registeringSince = 0L
         if (!ok) _status.value = Status.Failed("Another app is already using this phone as a keyboard. Close it and try again.")
     }
 
@@ -295,6 +331,7 @@ class BluetoothKeyboard(private val context: Context) {
     private fun hidCallback() = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
             this@BluetoothKeyboard.registered = registered
+            registeringSince = 0L
             if (!registered) { connected = null; _status.value = Status.Starting; return }
             if (connected == null) _status.value = Status.Ready
             // Reconnect to the laptop used last time, so it "just works" next time.
@@ -309,6 +346,7 @@ class BluetoothKeyboard(private val context: Context) {
             when (state) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     connected = device
+                    returnsLeft = 8
                     val known = prefs.getStringSet("known_hosts", emptySet()).orEmpty() + device.address
                     prefs.edit().putString("last", device.address).putStringSet("known_hosts", known).apply()
                     main.post { stopScan(); endPairing() }
@@ -321,7 +359,7 @@ class BluetoothKeyboard(private val context: Context) {
                         val s = _status.value
                         if (registered && s !is Status.Pairing) _status.value = Status.Ready
                     }
-                    main.post { refreshHosts() }
+                    main.post { refreshHosts(); comeBackSoon() }
                 }
             }
         }
@@ -351,7 +389,7 @@ class BluetoothKeyboard(private val context: Context) {
                     val s = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
                     if (s == BluetoothAdapter.STATE_ON) { start(); if (wantScan) startScan() }
                     if (s == BluetoothAdapter.STATE_OFF) {
-                        registered = false; connected = null; hid = null; proxyRequested = false
+                        registered = false; connected = null; hid = null; proxyRequested = false; registeringSince = 0L
                         _scanning.value = false
                         _status.value = Status.BluetoothOff
                     }

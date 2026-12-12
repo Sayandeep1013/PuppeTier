@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -105,7 +106,7 @@ fun BluetoothScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
 private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingValues) {
     val colors = MaterialTheme.colorScheme
     val hosts by vm.bt.hosts.collectAsStateWithLifecycle()
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.bt.start() }
+    val permission = rememberPermissionAsker({ vm.bt.permissions() }) { vm.bt.start() }
     val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.bt.start() }
     var adding by remember { mutableStateOf(false) }
     val friendly = vm.bt.friendly
@@ -146,13 +147,18 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
                 )
                 Status.NeedsPermission -> InfoCard(
                     "Allow nearby devices",
-                    "PuppeTier uses Bluetooth to find your laptop and work as its clicker.",
-                    action = "Allow", onAction = { permission.launch(vm.bt.permissions()) }, icon = R.drawable.ic_bluetooth,
+                    when {
+                        permission.blocked -> "Android doesn't ask again after a no. Open the settings, tap Permissions and allow Nearby devices (Location on Android 11 and older)."
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ->
+                            "PuppeTier uses Bluetooth to find your laptop and work as its clicker. On this Android version that permission is called Location. PuppeTier never looks up where you are."
+                        else -> "PuppeTier uses Bluetooth to find your laptop and work as its clicker."
+                    },
+                    action = if (permission.blocked) "Open settings" else "Allow", onAction = permission::ask, icon = R.drawable.ic_bluetooth,
                 )
                 Status.BluetoothOff -> InfoCard(
                     "Bluetooth is off",
                     "Turn it on to connect to your laptop.",
-                    action = "Turn on Bluetooth", onAction = { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }, icon = R.drawable.ic_bluetooth,
+                    action = "Turn on Bluetooth", onAction = { runCatching { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) } }, icon = R.drawable.ic_bluetooth,
                 )
                 Status.Starting -> BusyCard("Getting Bluetooth ready…", "This takes a second.")
                 is Status.Failed -> InfoCard("That didn't work", status.message, action = "Try again", onAction = vm.bt::dismissError)
@@ -303,15 +309,18 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
     val hostView = LocalView.current
     var nextSignal by remember { mutableIntStateOf(0) }
     var backSignal by remember { mutableIntStateOf(0) }
-    var startedAt by remember { mutableStateOf<Long?>(null) }
+    val startedAt by vm.keyboardTalkStart.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var gotoOpen by remember { mutableStateOf(false) }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
     var confirmEnd by remember { mutableStateOf(false) }
+    // Back would drop the connection in the middle of a talk: ask, like Disconnect does.
+    BackHandler { confirmDisconnect = true }
 
     LaunchedEffect(Unit) {
         vm.presses.collect { cmd ->
-            if (cmd == "next") { nextSignal++; if (startedAt == null) startedAt = System.currentTimeMillis() } else backSignal++
+            if (cmd == "next") nextSignal++ else backSignal++
             hostView.performHapticFeedback(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
             )
@@ -334,7 +343,7 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
                         Icon(painterResource(R.drawable.ic_more), contentDescription = "More options")
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
-                        MenuItem("Restart the timer", R.drawable.ic_replay, enabled = startedAt != null, onClick = { menu = false; startedAt = System.currentTimeMillis() })
+                        MenuItem("Restart the timer", R.drawable.ic_replay, enabled = startedAt != null, onClick = { menu = false; vm.keyboardTalkStart.value = System.currentTimeMillis() })
                         MenuItem(
                             "Volume buttons = Next/Back", R.drawable.ic_volume,
                             trailing = { Switch(checked = ui.volumeKeys, onCheckedChange = null) },
@@ -342,7 +351,7 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
                         )
                         HorizontalDivider()
                         MenuItem("Disconnect", R.drawable.ic_close, onClick = { menu = false; confirmDisconnect = true })
-                        MenuItem("Use PuppeTier for Windows", R.drawable.ic_laptop, onClick = { menu = false; vm.bt.disconnect(); vm.openHome() })
+                        MenuItem("Use PuppeTier for Windows", R.drawable.ic_laptop, onClick = { menu = false; confirmLeave = true })
                     }
                 }
             }
@@ -391,6 +400,10 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
     if (confirmDisconnect) ConfirmDialog(
         "Disconnect from ${host.name}?", "The phone stops working as its clicker until you connect again.", "Disconnect", R.drawable.ic_close,
         onConfirm = vm.bt::disconnect, onDismiss = { confirmDisconnect = false },
+    )
+    if (confirmLeave) ConfirmDialog(
+        "Stop being a keyboard?", "The phone disconnects from ${host.name} and looks for laptops with PuppeTier.", "Switch", R.drawable.ic_laptop,
+        onConfirm = { vm.bt.disconnect(); vm.openHome() }, onDismiss = { confirmLeave = false },
     )
     if (confirmEnd) ConfirmDialog(
         "End the slideshow?", "This presses Esc on ${host.name}.", "End slideshow", R.drawable.ic_stop,

@@ -28,7 +28,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pptier.remote.ui.AskingDialog
 import com.pptier.remote.ui.ConnectScreen
 import com.pptier.remote.ui.RemoteScreen
 import com.pptier.remote.ui.theme.PPTierTheme
@@ -59,10 +62,16 @@ class MainActivity : ComponentActivity() {
             return true
         }
         // Bluetooth presentation clickers paired to the phone send these keys.
-        if (vm.onRemote && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_NEXT -> { vm.send("next"); return true }
-                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { vm.send("back"); return true }
+        if (vm.onRemote) {
+            val cmd = when (event.keyCode) {
+                KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_NEXT -> "next"
+                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "back"
+                else -> null
+            }
+            if (cmd != null) {
+                // Holding the key down and letting it go again belong to the same press.
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.send(cmd)
+                return true
             }
         }
         return super.dispatchKeyEvent(event)
@@ -79,6 +88,9 @@ fun App(vm: RemoteViewModel) {
             snackbar.showSnackbar(msg)
         }
     }
+    // Looking for laptops costs battery: only while the app is on screen.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onFront() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
     // Back from the keyboard or Wi-Fi screens returns to the laptop list instead of closing the app.
     BackHandler(enabled = ui.screen == Screen.Keyboard || ui.screen == Screen.Connect) { vm.openHome() }
     val motion = MaterialTheme.motionScheme
@@ -97,19 +109,12 @@ fun App(vm: RemoteViewModel) {
             label = "screen",
         ) { screen ->
             when (screen) {
-                Screen.Connect -> ConnectScreen(
-                    ui = ui,
-                    onPick = vm::pick,
-                    onManual = vm::connectManual,
-                    onPin = vm::submitPin,
-                    onDismissPin = vm::dismissPin,
-                    onBluetooth = vm::openHome,
-                    contentPadding = padding,
-                )
+                Screen.Connect -> ConnectScreen(ui, vm, padding)
                 Screen.Remote -> RemoteScreen(ui, vm, padding)
                 Screen.Home -> com.pptier.remote.ui.HomeScreen(vm, padding)
                 Screen.Keyboard -> com.pptier.remote.ui.BluetoothScreen(vm, padding)
             }
         }
     }
+    if (ui.screen == Screen.Home || ui.screen == Screen.Connect) AskingDialog(vm)
 }

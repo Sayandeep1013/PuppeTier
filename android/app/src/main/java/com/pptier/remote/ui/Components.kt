@@ -65,11 +65,13 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pptier.remote.BuildConfig
@@ -153,7 +155,14 @@ internal fun InfoCard(
 
 /** Something is happening: an expressive loading shape, what it is, and how to stop it if that makes sense. */
 @Composable
-internal fun BusyCard(title: String, body: String, onCancel: (() -> Unit)? = null, accent: Color = MaterialTheme.colorScheme.primary) {
+internal fun BusyCard(
+    title: String,
+    body: String,
+    onCancel: (() -> Unit)? = null,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    /** Digits to compare with the laptop's screen, shown large. */
+    code: String? = null,
+) {
     val colors = MaterialTheme.colorScheme
     Card(
         shape = MaterialTheme.shapes.extraLarge,
@@ -167,6 +176,14 @@ internal fun BusyCard(title: String, body: String, onCancel: (() -> Unit)? = nul
                     Text(title, style = MaterialTheme.typography.titleMedium)
                     Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
+            }
+            if (code != null) {
+                Text(
+                    code,
+                    style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 8.sp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = code.toList().joinToString(" ") },
+                )
             }
             if (onCancel != null) {
                 OutlinedButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
@@ -383,13 +400,13 @@ internal fun AboutSheet(vm: RemoteViewModel, live: Boolean, onDismiss: () -> Uni
                 body = "Opens the PuppeTier page on GitHub",
                 onClick = {
                     runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${BuildConfig.GITHUB_REPO}")))
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://$PAGE")))
                     }
                 },
             )
             HorizontalDivider(Modifier.padding(top = 4.dp))
             Text(
-                "No account, no ads, no tracking. PuppeTier talks to your laptop over Bluetooth, and only goes online to check for updates.",
+                "No account, no ads, no tracking. PuppeTier talks to your laptop over Bluetooth or your own Wi-Fi, hotspot or cable, and only goes online to check for updates.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )

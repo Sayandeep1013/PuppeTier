@@ -62,6 +62,8 @@ data class RemoteView(
     val deckName: String = "",
     /** What the presenter pinned from the phone: "auto", "slides" or "keys". */
     val pin: String = "auto",
+    /** Something the presenter should know, e.g. "Click Enable Editing in PowerPoint to see pictures and notes." */
+    val note: String = "",
 ) {
     val isPowerPoint get() = source == "ppt"
     val isKeys get() = source == "keys"
@@ -127,6 +129,7 @@ data class RemoteView(
                 app = o.optString("app").ifBlank { "PowerPoint" },
                 deckName = o.optString("deckName"),
                 pin = o.optString("pin").ifBlank { "auto" },
+                note = if (o.isNull("note")) "" else o.optString("note"),
             )
         }
     }

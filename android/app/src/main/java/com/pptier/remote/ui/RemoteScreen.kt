@@ -121,6 +121,7 @@ import com.pptier.remote.RemoteViewModel
 import com.pptier.remote.UiState
 import com.pptier.remote.net.PollInfo
 import com.pptier.remote.net.RemoteView
+import com.pptier.remote.net.Way
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
@@ -129,6 +130,12 @@ private val Letters = listOf("A", "B", "C", "D", "E", "F")
 
 /** An action that needs a "yes" first, because the audience would see it. */
 private data class Ask(val title: String, val body: String, val confirm: String, val icon: Int, val action: () -> Unit)
+
+private fun askToLeave(laptop: String, live: Boolean, vm: RemoteViewModel) = Ask(
+    "Leave $laptop?",
+    if (live) "The slideshow keeps running on the laptop, but this phone stops controlling it." else "This phone stops controlling the laptop until you connect again.",
+    "Switch laptop", R.drawable.ic_swap, vm::switchLaptop,
+)
 
 @Composable
 fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues) {
@@ -152,7 +159,14 @@ fun RemoteScreen(ui: UiState, vm: RemoteViewModel, contentPadding: PaddingValues
     var ask by remember { mutableStateOf<Ask?>(null) }
     var about by remember { mutableStateOf(false) }
     LaunchedEffect(view?.slidesKey) { picked = null }
-    BackHandler(enabled = picked != null) { picked = null }
+    // Back closes a preview first. Leaving the laptop drops the connection, so that gets a question.
+    BackHandler {
+        when {
+            picked != null -> picked = null
+            view == null -> vm.switchLaptop()
+            else -> ask = askToLeave(ui.laptop?.name ?: view.host, view.ready, vm)
+        }
+    }
 
     val background by animateColorAsState(
         if (view?.blank == true) Color(0xFF050505) else colors.surface,
@@ -234,9 +248,20 @@ private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel, onAsk: (A
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        StatusDot(ui.online && view.ready)
+        StatusDot(ui.online)
         Column(Modifier.weight(1f).padding(start = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-            Text(laptop, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(laptop, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // Which way this phone is connected, small: it only matters when something's wrong.
+                if (ui.online) ui.way?.let { way ->
+                    Icon(
+                        painterResource(if (way == Way.Bluetooth) R.drawable.ic_bluetooth else R.drawable.ic_wifi),
+                        contentDescription = "Connected over ${way.label}",
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
             AnimatedContent(
                 targetState = status,
                 transitionSpec = { (fadeIn() + slideInVertically { it / 2 }) togetherWith (fadeOut() + slideOutVertically { -it / 2 }) },
@@ -285,7 +310,7 @@ private fun TopBar(ui: UiState, view: RemoteView, vm: RemoteViewModel, onAsk: (A
                 HorizontalDivider()
                 MenuItem("Switch laptop", R.drawable.ic_swap, onClick = {
                     menu = false
-                    if (live) onAsk(Ask("Leave $laptop?", "The slideshow keeps running on the laptop, but this phone stops controlling it.", "Switch laptop", R.drawable.ic_swap, vm::switchLaptop))
+                    if (live) onAsk(askToLeave(laptop, live = true, vm))
                     else vm.switchLaptop()
                 })
                 MenuItem("Use as a Bluetooth keyboard", R.drawable.ic_bluetooth, onClick = {
@@ -307,7 +332,7 @@ private fun ReconnectingBanner(ui: UiState) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Gap)) {
                 LoadingIndicator(Modifier.size(28.dp), color = colors.onErrorContainer)
                 Text(
-                    "Reconnecting to ${ui.laptop?.name ?: "the laptop"}. Keep the phone close; presses work again in a moment.",
+                    "Reconnecting to ${ui.laptop?.name ?: "the laptop"}. ${if (ui.way == Way.Wifi) "Stay on the same network" else "Keep the phone close"}; presses work again in a moment.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -431,8 +456,11 @@ private fun KeysCard(view: RemoteView, vm: RemoteViewModel) {
                 "Works with Google Slides, Canva, PDFs and more. For slide pictures and notes, open your deck in PowerPoint or LibreOffice Impress.",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (view.note.isNotBlank()) Text(view.note, style = MaterialTheme.typography.titleSmall)
+            // In a browser F5 would reload the page, so the laptop doesn't offer it there.
+            if (!view.canStart) Text("Start the slideshow on the laptop. Then Next and Back work from here.", style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.send("start") }, shapes = ButtonDefaults.shapes()) {
+                if (view.canStart) Button(onClick = { vm.send("start") }, shapes = ButtonDefaults.shapes()) {
                     Icon(painterResource(R.drawable.ic_play), null, Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text("Start (F5)")

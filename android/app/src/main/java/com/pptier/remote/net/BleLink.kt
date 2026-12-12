@@ -9,74 +9,51 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.Log
-import android.util.LruCache
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The phone side of the link to PuppeTier for Windows: Bluetooth Low Energy, no pairing, no Wi-Fi.
+ * The phone side of the link to PuppeTier for Windows over Bluetooth Low Energy: no pairing, no Wi-Fi.
  * Protocol: docs/specs/windows-app.md.
  */
 @SuppressLint("MissingPermission") // callers check Bluetooth permissions first
-class BleLink(private val context: Context, val device: BluetoothDevice, private val listener: Listener?) {
+class BleLink(private val context: Context, private val device: BluetoothDevice, listener: LaptopLink.Listener?) : LaptopLink(listener) {
+    override val way get() = Way.Bluetooth
 
-    interface Listener {
-        /** "ok", "pending" (waiting for Allow on the laptop) or "denied". */
-        fun onAuth(state: String, laptop: String, color: String?)
-        fun onView(view: RemoteView)
-        fun onClosed()
-    }
-
-    private var gatt: BluetoothGatt? = null
+    @Volatile private var gatt: BluetoothGatt? = null
     private val ops = Mutex()
     @Volatile private var pending: CompletableDeferred<Pair<Int, ByteArray?>>? = null
     private val linked = CompletableDeferred<Boolean>()
     private var command: BluetoothGattCharacteristic? = null
     @Volatile private var closed = false
 
-    private val rid = AtomicInteger()
-    private val replies = ConcurrentHashMap<Int, CompletableDeferred<String?>>()
-    private val pictureWaiters = ConcurrentHashMap<String, CompletableDeferred<ImageBitmap?>>()
-    private val pictures = LruCache<String, ImageBitmap>(160)
-
     private val inbox = ByteArrayOutputStream()
     private var inboxKind = 0
     private var nextPiece = 0
     private var skipping = false
-    private var slides: JSONArray? = null
-
-    /** When the laptop last said anything. It pings every 3 s, so long silence means PuppeTier quit or went out of range. */
-    @Volatile var lastHeard = 0L
-        private set
 
     /** What the laptop says about itself: {"name":"Blue Kiwi","color":"#3BA7F5","pc":"REIN"}. */
-    var info: JSONObject? = null
-        private set
+    private var info: JSONObject? = null
 
     // ---------------------------------------------------------------- connecting
 
-    /** Just reads the laptop's name, then hangs up. Used to label laptops in the list. */
-    suspend fun readInfo(): JSONObject? {
-        val ok = connectAndDiscover()
+    /** Just reads the laptop's name, then hangs up (also when cancelled halfway). Used to label laptops in the list. */
+    suspend fun readInfo(): JSONObject? = try {
+        if (connectAndDiscover()) info else null
+    } finally {
         close()
-        return if (ok) info else null
     }
 
     /** Connects, subscribes to updates and introduces this phone. */
-    suspend fun open(hello: JSONObject): Boolean {
+    override suspend fun open(hello: JSONObject): Boolean {
         lastHeard = System.currentTimeMillis()
         if (!connectAndDiscover()) { close(); return false }
         val g = gatt ?: return false
@@ -91,13 +68,13 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
     }
 
     private suspend fun connectAndDiscover(): Boolean {
-        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        val g = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE) ?: return false
+        gatt = g
         if (withTimeoutOrNull(12_000) { linked.await() } != true) return false
-        val g = gatt ?: return false
         // Android remembers a device's service layout. When PuppeTier restarts on the laptop the layout changes,
         // and writes would go to slots that no longer exist. Forget it and look again every time.
         runCatching { BluetoothGatt::class.java.getMethod("refresh").invoke(g) }
-        kotlinx.coroutines.delay(150)
+        delay(150)
         if (op { g.discoverServices() }.first != BluetoothGatt.GATT_SUCCESS) return false
         op { g.requestMtu(517) } // bigger chunks: faster slide pictures. Fine if refused.
         val infoChar = g.getService(SERVICE)?.getCharacteristic(INFO) ?: return false
@@ -107,46 +84,17 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
         return info?.optString("app") == "pptier"
     }
 
-    fun close() {
+    override fun close() {
         closed = true
         runCatching { gatt?.disconnect() }
         runCatching { gatt?.close() }
         gatt = null
+        linked.complete(false)
         pending?.complete(-3 to null)
-        replies.values.forEach { it.complete("Lost the connection to the laptop") }
-        pictureWaiters.values.forEach { it.complete(null) }
+        dropWaiters()
     }
 
-    // ---------------------------------------------------------------- talking
-
-    /** Sends a presenter command. Returns null on success, or a message for the presenter. */
-    suspend fun send(cmd: String, extra: Map<String, Any?>): String? {
-        val id = rid.incrementAndGet()
-        val reply = CompletableDeferred<String?>()
-        replies[id] = reply
-        val msg = JSONObject().put("t", "cmd").put("rid", id).put("cmd", cmd)
-        extra.forEach { (k, v) -> msg.put(k, v) }
-        if (!write(msg)) { replies.remove(id); return "Not connected to the laptop" }
-        val answer = withTimeoutOrNull(6000) { reply.await() }
-        replies.remove(id)
-        return if (reply.isCompleted) answer else "The laptop didn't answer"
-    }
-
-    suspend fun thumb(index: Int, key: String): ImageBitmap? {
-        val cacheKey = "$key#$index"
-        pictures.get(cacheKey)?.let { return it }
-        var mine = false
-        val waiter = pictureWaiters.getOrPut(cacheKey) { mine = true; CompletableDeferred() }
-        if (mine && !write(JSONObject().put("t", "thumb").put("slide", index).put("key", key))) {
-            pictureWaiters.remove(cacheKey)
-            return null
-        }
-        val bmp = withTimeoutOrNull(10_000) { waiter.await() }
-        pictureWaiters.remove(cacheKey)
-        return bmp
-    }
-
-    private suspend fun write(msg: JSONObject): Boolean {
+    override suspend fun write(msg: JSONObject): Boolean {
         val g = gatt ?: return false
         val c = command ?: return false
         return op { writeCharacteristic(g, c, msg.toString().toByteArray(Charsets.UTF_8)) }.first == BluetoothGatt.GATT_SUCCESS
@@ -154,7 +102,10 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
 
     // ---------------------------------------------------------------- incoming
 
-    /** Messages arrive split into notifications: [kind][flags: 1 = last][piece number] + payload. */
+    /**
+     * Messages arrive split into notifications: [kind][flags: 1 = last][piece number] + payload.
+     * Piece 0 always starts a message. Long ones count on from 255 to 1, never back to 0.
+     */
     private fun onFrame(b: ByteArray) {
         if (b.size < 3) return
         synchronized(inbox) {
@@ -168,47 +119,20 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
                 inbox.reset()
                 return
             }
-            nextPiece++
+            nextPiece = if (nextPiece == 255) 1 else nextPiece + 1
             inbox.write(b, 3, b.size - 3)
             if (!last) return
             val msg = inbox.toByteArray()
             inbox.reset()
-            if (inboxKind == KIND_JSON) onJson(String(msg, Charsets.UTF_8)) else onPicture(msg)
+            onMessage(inboxKind, msg)
         }
-    }
-
-    private fun onJson(text: String) {
-        lastHeard = System.currentTimeMillis()
-        val o = runCatching { JSONObject(text) }.getOrNull() ?: return
-        when (o.optString("t")) {
-            "auth" -> listener?.onAuth(o.optString("state"), o.optString("laptop"), o.optString("color").ifBlank { null })
-            "res" -> replies.remove(o.optInt("rid"))?.complete(if (o.isNull("error")) null else o.optString("error"))
-            "view" -> {
-                // The slide list only travels when the deck changes; keep the last one.
-                if (o.has("slides")) slides = o.optJSONArray("slides") else slides?.let { o.put("slides", it) }
-                runCatching { RemoteView.parse(o) }.onSuccess { listener?.onView(it) }
-            }
-        }
-    }
-
-    private fun onPicture(b: ByteArray) {
-        lastHeard = System.currentTimeMillis()
-        if (b.size < 3) return
-        val index = ((b[0].toInt() and 0xFF) shl 8) or (b[1].toInt() and 0xFF)
-        val keyLen = b[2].toInt() and 0xFF
-        if (b.size < 3 + keyLen) return
-        val key = String(b, 3, keyLen, Charsets.UTF_8)
-        val bmp = BitmapFactory.decodeByteArray(b, 3 + keyLen, b.size - 3 - keyLen)?.asImageBitmap()
-        val cacheKey = "$key#$index"
-        if (bmp != null) pictures.put(cacheKey, bmp)
-        pictureWaiters.remove(cacheKey)?.complete(bmp)
     }
 
     // ---------------------------------------------------------------- GATT plumbing
 
     /** Android runs one GATT operation at a time: start one, wait for its callback. */
     private suspend fun op(start: () -> Boolean): Pair<Int, ByteArray?> = ops.withLock {
-        if (closed && gatt == null) return@withLock -3 to null
+        if (closed) return@withLock -3 to null
         val done = CompletableDeferred<Pair<Int, ByteArray?>>()
         pending = done
         val started = runCatching(start).getOrDefault(false)
@@ -242,12 +166,12 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
                 BluetoothProfile.STATE_CONNECTED -> linked.complete(true)
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     linked.complete(false)
-                    pending?.complete(-3 to null)
                     val wasOpen = !closed
                     closed = true
+                    pending?.complete(-3 to null)
                     runCatching { g.close() }
-                    replies.values.forEach { it.complete("Lost the connection to the laptop") }
-                    if (wasOpen) listener?.onClosed()
+                    dropWaiters()
+                    if (wasOpen) listener?.onClosed(this@BleLink)
                 }
             }
         }
@@ -280,7 +204,6 @@ class BleLink(private val context: Context, val device: BluetoothDevice, private
         private val COMMAND: UUID = UUID.fromString("6b1f0003-5d2a-4a5e-9e3c-707074696572")
         private val EVENTS: UUID = UUID.fromString("6b1f0004-5d2a-4a5e-9e3c-707074696572")
         private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-        private const val KIND_JSON = 1
         private const val TAG = "PPTierBle"
     }
 }
