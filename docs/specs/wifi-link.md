@@ -70,6 +70,7 @@ Plaintext = `[kind u8]` + payload. Kind 1 = JSON, kind 2 = picture, with the sam
   This is asked once for Wi-Fi even if the phone was already allowed over Bluetooth, because the phone's id alone proves nothing on a shared network.
 - **Allow:** the laptop makes a new random 32-byte `linkKey`, saves it with the phone's record, and sends `auth ok` with `"key":base64(linkKey)`. The phone stores it per laptop id.
 - The phone only accepts `ok` if the `proof` checks out, or if this connection was `pending` first and `key` is there. Otherwise it hangs up.
+- `auth` also carries `"other"`: whether the laptop allows this phone over the other way too (Wi-Fi in a Bluetooth `auth`, Bluetooth in a Wi-Fi `auth ok`). `false` means the phone mustn't use that way by itself.
 - **Forget** deletes the link key. **Block** does too.
 
 ### 6. Staying connected

@@ -312,6 +312,11 @@ public sealed class PhoneHub
         {
             ["t"] = "auth", ["state"] = state, ["laptop"] = settings.Name, ["color"] = settings.Color, ["pc"] = Environment.MachineName,
         };
+        // Is it allowed the other way as well? Then the phone may switch to that by itself when this one drops.
+        // Over Wi-Fi only after it has proved itself ("ok").
+        var record = phone.Id == null ? null : settings.Phone(phone.Id);
+        if (phone.Transcript == null) m["other"] = record is { Allowed: true, LanKey: not null };
+        else if (state == "ok") m["other"] = record is { Allowed: true } && record.Bluetooth != false;
         if (key != null) m["key"] = key;
         if (proof != null) m["proof"] = proof;
         return SendJsonAsync(phone, m);

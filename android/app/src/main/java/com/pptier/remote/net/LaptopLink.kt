@@ -27,6 +27,8 @@ data class Auth(
     val pc: String?,
     /** Wi-Fi only: the 4 digits both screens show while the laptop asks. */
     val code: String?,
+    /** Has the laptop allowed this phone the other way (Wi-Fi, Bluetooth) as well? Null: it didn't say. */
+    val other: Boolean? = null,
 )
 
 /**
@@ -138,7 +140,8 @@ abstract class LaptopLink(protected val listener: Listener?) {
     protected open fun onAuthMessage(o: JSONObject) = tellAuth(o, null)
 
     protected fun tellAuth(o: JSONObject, code: String?) {
-        listener?.onAuth(this, Auth(o.optString("state"), o.optString("laptop"), o.optString("color").ifBlank { null }, o.optString("pc").ifBlank { null }, code))
+        listener?.onAuth(this, Auth(o.optString("state"), o.optString("laptop"), o.optString("color").ifBlank { null }, o.optString("pc").ifBlank { null }, code,
+            if (o.has("other")) o.optBoolean("other") else null))
     }
 
     /** [slide u16][key length u8][key][jpeg]. No jpeg means the laptop couldn't make this picture. */

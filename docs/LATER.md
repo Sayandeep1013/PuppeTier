@@ -29,6 +29,13 @@ Tested so far with LibreOffice Impress, plus keys mode in a browser. Still to tr
 - Animation steps.
 - Start from the current slide.
 
+## Google developer verification
+Google now asks Android developers to register, even for apps outside the Play Store. It started on 30 September 2026 in Brazil, Indonesia, Singapore and Thailand, and is planned for everywhere in 2027. Unregistered apps become harder to install there. Register before then, with the same identity as the Play account: https://developer.android.com/developer-verification
+
+## Encrypt the Bluetooth link
+The Wi-Fi link is encrypted and proves who's calling. Bluetooth isn't and doesn't, so someone nearby with the right equipment could read notes or copy a phone's id. Using the same handshake over Bluetooth would fix that, but both apps need to keep talking to 1.0.
+
 ## Smaller items
+- iPhone: no app. A simple web page served by the laptop app could give Next and Back.
 - LibreOffice can't report animation steps, so "Next press shows" names the next slide only.
 - macOS laptop app.

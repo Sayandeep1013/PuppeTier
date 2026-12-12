@@ -14,7 +14,7 @@ body:
     attributes:
       label: PuppeTier version
       description: "Phone: ⋮ → About and updates. Laptop: the Updates section."
-      placeholder: "1.0.1"
+      placeholder: "1.1.0"
   - type: input
     id: phone
     attributes:
@@ -26,10 +26,15 @@ body:
       label: Laptop and Windows version
       placeholder: "Dell XPS 13, Windows 11"
   - type: dropdown
+    id: way
+    attributes:
+      label: Connected over
+      options: [Bluetooth, The same Wi-Fi, "The phone's hotspot", "The laptop's hotspot", USB cable, Bluetooth keyboard (no PuppeTier on the laptop), "It doesn't connect"]
+  - type: dropdown
     id: app
     attributes:
       label: Presenting with
-      options: [PowerPoint, LibreOffice Impress, Google Slides / a browser, A PDF viewer, Bluetooth keyboard mode, Other]
+      options: [PowerPoint, LibreOffice Impress, Google Slides / a browser, A PDF viewer, Other]
   - type: textarea
     id: log
     attributes:

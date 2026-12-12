@@ -405,7 +405,9 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
         override fun onAuth(link: LaptopLink, auth: Auth) = onMain(link) {
             // Over a network a "no" proves nothing about who said it, so it doesn't end a talk either.
             if (quiet && !answered.isCompleted && (auth.state == "pending" || (way == Way.Wifi && auth.state == "denied"))) {
-                doubt(laptop.copy(name = auth.laptop.ifBlank { laptop.label }), way)
+                val named = laptop.copy(name = auth.laptop.ifBlank { laptop.label })
+                doubt(named, way)
+                if (way == Way.Bluetooth) learnOther(named, way, auth)
                 mustAllow = true
                 this@RemoteViewModel.link = null
                 link.close()
@@ -434,13 +436,18 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun doubt(laptop: NearbyLaptop, way: Way) {
         val name = laptop.name ?: return
         if (way == Way.Bluetooth) prefs.setAllowedOverBluetooth(name, false)
-        // "Forget" on the laptop covers both ways, so what Bluetooth says counts for Wi-Fi too.
-        (laptop.lan?.id ?: prefs.lanId(name))?.let { prefs.doubtLinkKey(it, true) }
+        else (laptop.lan?.id ?: prefs.lanId(name))?.let { prefs.doubtLinkKey(it, true) }
+    }
+
+    /** "Forget" on the laptop covers both ways. It says so over the way that's connected, so a talk never ends up asking again. */
+    private fun learnOther(laptop: NearbyLaptop, way: Way, auth: Auth) {
+        if (auth.other == false) doubt(laptop, if (way == Way.Bluetooth) Way.Wifi else Way.Bluetooth)
     }
 
     private fun onAuth(found: NearbyLaptop, way: Way, auth: Auth) {
         val name = auth.laptop.ifBlank { found.label }
         val laptop = found.copy(name = name, color = auth.color ?: found.color, pc = auth.pc ?: found.pc)
+        if (way == Way.Bluetooth) learnOther(laptop, way, auth)
         when (auth.state) {
             "ok" -> {
                 // Before the rest: what an older version knew about Bluetooth would be overwritten.
@@ -449,6 +456,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
                 prefs.lastPc = name
                 prefs.saveWay(name, way)
                 if (way == Way.Wifi) laptop.lan?.let { prefs.saveLanId(name, it.id); prefs.doubtLinkKey(it.id, false) }
+                if (way == Way.Wifi) learnOther(laptop, way, auth)
                 autoConnect = true
                 stopFinding()
                 dropHelper()

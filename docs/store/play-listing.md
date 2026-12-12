@@ -4,7 +4,7 @@ Everything to paste into Play Console. The graphics are in this folder.
 
 ## App details
 - **App name** (max 30): `PuppeTier: Presentation Remote`
-- **Short description** (max 80): `Your phone is the slide clicker. Bluetooth, no pairing, no Wi-Fi.`
+- **Short description** (max 80): `Your phone is the slide clicker. Bluetooth, Wi-Fi or USB. No pairing.`
 - **Category:** Productivity
 - **Tags:** Presentation, Remote control, Productivity tools
 - **Contact email:** your developer email (required by Play; it's shown on the listing)
@@ -15,7 +15,7 @@ Everything to paste into Play Console. The graphics are in this folder.
 ```
 Present from your laptop as usual. Your phone becomes the remote.
 
-PuppeTier turns your Android phone into a presentation remote for your Windows laptop. It connects over Bluetooth, so you don't need Wi-Fi, cables or Bluetooth pairing. Install the free PuppeTier app on your laptop, open both apps, tap your laptop's name, and you're ready.
+PuppeTier turns your Android phone into a presentation remote for your Windows laptop. It connects over Bluetooth with no pairing, or over the same Wi-Fi, a hotspot or a USB cable. Install the free PuppeTier app on your laptop, open both apps, tap your laptop's name, and you're ready.
 
 WITH POWERPOINT OR LIBREOFFICE IMPRESS
 • Start the slideshow from your phone
@@ -30,16 +30,16 @@ Google Slides, Canva, PDFs, Keynote on the web: NEXT and BACK are sent as arrow 
 
 MADE FOR THE STAGE
 • Huge NEXT and BACK buttons that react the moment you touch them
-• Volume keys work as next and back, so you can keep the phone in your pocket
+• Volume keys work as next and back, so you can press without looking
 • Reconnects by itself if you walk out of range
 • Each phone and laptop gets a friendly name like "Jade Peach" or "Orange Guava", so you always know which one you're controlling
 • Only phones you allow on the laptop can control it
 
 NO LAPTOP APP?
-PuppeTier can also act as a Bluetooth keyboard for next and back on any computer (one-time pairing).
+PuppeTier can also act as a Bluetooth keyboard for next and back on any computer with Bluetooth (one-time pairing).
 
 PRIVATE BY DESIGN
-No account, no ads, no tracking. Your slides go straight from your laptop to your phone over Bluetooth and nowhere else.
+No account, no ads, no tracking. Your slides go straight from your laptop to your phone over Bluetooth or your own network, and nowhere else.
 
 Get the free laptop app: https://github.com/Sayandeep1013/PuppeTier/releases/latest
 ```
@@ -58,9 +58,9 @@ Get the free laptop app: https://github.com/Sayandeep1013/PuppeTier/releases/lat
 - **Target audience:** 18+ (simplest; the app isn't designed for children).
 - **Data safety:**
   - Does your app collect or share user data? **No.**
-  - Is data encrypted in transit? Not applicable (no data collected). Bluetooth LE traffic goes only to the user's own laptop.
+  - Is data encrypted in transit? Not applicable (no data collected). Traffic goes only to the user's own laptop: over Bluetooth LE, or encrypted over the local network.
   - Can users request deletion? Not applicable: nothing is collected.
-- **Permissions declaration:** `BLUETOOTH_SCAN` / `BLUETOOTH_CONNECT` (find and talk to the user's laptop; `neverForLocation`), `BLUETOOTH_ADVERTISE` (Bluetooth keyboard mode). The Play build doesn't contain `REQUEST_INSTALL_PACKAGES`.
+- **Permissions declaration:** `BLUETOOTH_SCAN` / `BLUETOOTH_CONNECT` (find and talk to the user's laptop; `neverForLocation`), `BLUETOOTH_ADVERTISE` (Bluetooth keyboard mode), `ACCESS_LOCAL_NETWORK` (Android 17+: find the laptop on the same Wi-Fi, hotspot or USB cable), `ACCESS_FINE_LOCATION` up to Android 11 only (required there for Bluetooth scans). The Play build doesn't contain `REQUEST_INSTALL_PACKAGES`.
 - **Government / financial / health features:** none.
 
 ## First upload
