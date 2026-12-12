@@ -97,14 +97,26 @@ public sealed class PowerPointController : ISlidesApp
         {
             try { tcs.SetResult(work()); }
             catch (Exception e) { tcs.SetException(e); }
-            finally
-            {
-                // Let go of PowerPoint's objects right away, so closing PowerPoint really closes it.
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-            }
+            finally { LetGo(); }
         }, canWait);
         return tcs.Task;
+    }
+
+    private bool holding;       // PowerPoint's objects were used since the last tidy-up
+    private Thread? tidying;
+
+    /**
+     * Lets go of PowerPoint's objects right away, so closing PowerPoint really closes it. Never waits long:
+     * a LibreOffice that's stuck on a pop-up holds up every object in this app, and that isn't PowerPoint's problem.
+     */
+    private void LetGo()
+    {
+        if (!holding || tidying is { IsAlive: true }) return;
+        holding = false;
+        GC.Collect();
+        tidying = new Thread(GC.WaitForPendingFinalizers) { IsBackground = true, Name = "PowerPoint tidy-up" };
+        tidying.Start();
+        tidying.Join(500); // keeps answering PowerPoint while it waits
     }
 
     // ---------------------------------------------------------------- reading
@@ -112,7 +124,7 @@ public sealed class PowerPointController : ISlidesApp
     public PptState ReadState(string knownKey)
     {
         var s = new PptState { Installed = Installed };
-        dynamic? app = Active();
+        dynamic? app = Use();
         if (app == null) return s;
         s.Running = true;
         try
@@ -246,7 +258,7 @@ public sealed class PowerPointController : ISlidesApp
         var folder = Path.Combine(Path.GetTempPath(), "PuppeTier", "thumbs", key);
         var file = Path.Combine(folder, $"{index + 1}.jpg");
         if (File.Exists(file)) return File.ReadAllBytes(file);
-        dynamic? app = Active();
+        dynamic? app = Use();
         if (app == null) return null;
         try
         {
@@ -267,7 +279,7 @@ public sealed class PowerPointController : ISlidesApp
     /** Runs one presenter command. Returns null on success, or a short message for the phone. */
     public string? Command(string cmd, int? slide)
     {
-        dynamic? app = Active();
+        dynamic? app = Use();
         if (app == null) return "Open PowerPoint and your presentation on the laptop first.";
         try
         {
@@ -348,6 +360,13 @@ public sealed class PowerPointController : ISlidesApp
     }
 
     // ---------------------------------------------------------------- COM plumbing
+
+    private object? Use()
+    {
+        var app = Active();
+        if (app != null) holding = true;
+        return app;
+    }
 
     private static object? Active()
     {
