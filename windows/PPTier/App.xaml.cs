@@ -13,7 +13,11 @@ public partial class App : System.Windows.Application
 {
     public Settings Settings { get; private set; } = null!;
     public Presenter Presenter { get; private set; } = null!;
+    /** Every phone, and who may control the slides. */
+    public PhoneHub Hub { get; private set; } = null!;
+    /** The two ways in: Bluetooth, and any network the phone and laptop share. */
     public BleServer Ble { get; private set; } = null!;
+    public LanServer Lan { get; private set; } = null!;
     public Updater Updater { get; } = new();
 
     private Mutex? single;
@@ -22,6 +26,7 @@ public partial class App : System.Windows.Application
     private Forms.ToolStripMenuItem? updateItem;
     private MainWindow? window;
     private bool quitting;
+    private bool askLater; // a phone asked during a show: bring the question up when the show ends
     public bool Quitting => quitting;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -49,7 +54,9 @@ public partial class App : System.Windows.Application
 
         Settings = Settings.Load();
         Presenter = new Presenter();
-        Ble = new BleServer(Settings, Presenter);
+        Hub = new PhoneHub(Settings, Presenter);
+        Ble = new BleServer(Settings, Hub);
+        Lan = new LanServer(Settings, Hub);
         Log.Write($"PuppeTier {Updater.CurrentText} starting{(updated ? " (just updated)" : "")}; signed: {Updater.CanInstall}");
 
         tray = new Forms.NotifyIcon
@@ -68,11 +75,9 @@ public partial class App : System.Windows.Application
         tray.MouseClick += (_, a) => { if (a.Button == Forms.MouseButtons.Left) ShowWindow(); };
         tray.BalloonTipClicked += (_, _) => ShowWindow();
 
-        Ble.ApprovalNeeded += phone => Dispatcher.Invoke(() =>
-        {
-            ShowWindow();
-            tray.ShowBalloonTip(5000, "PuppeTier", $"{phone.Name} wants to control your slides.", Forms.ToolTipIcon.Info);
-        });
+        Hub.ApprovalNeeded += phone => Dispatcher.BeginInvoke(() => AskAbout(phone));
+        Hub.Changed += () => Dispatcher.BeginInvoke(UpdateTray);
+        Presenter.Changed += _ => Dispatcher.BeginInvoke(AskNow);
         Updater.Changed += () => Dispatcher.BeginInvoke(UpdateTray);
 
         window = new MainWindow(this);
@@ -85,8 +90,35 @@ public partial class App : System.Windows.Application
         }
 
         Presenter.Start();
+        _ = Task.Run(Hub.RunAsync);
         _ = Ble.RunAsync();
+        _ = Task.Run(Lan.RunAsync);
         Updater.StartBackgroundChecks();
+    }
+
+    /**
+     * A new phone wants to connect. Normally the window pops up to ask. During a live show that someone is already
+     * steering, it doesn't: the audience would see it. The question waits in the window, and the tray icon says so.
+     */
+    private void AskAbout(Phone phone)
+    {
+        if (quitting) return;
+        if (Presenter.InShow && Hub.Phones.Any(p => p.Authed))
+        {
+            askLater = true;
+            UpdateTray();
+            return;
+        }
+        ShowWindow();
+        tray?.ShowBalloonTip(5000, "PuppeTier", $"{phone.Name} wants to control your slides.", Forms.ToolTipIcon.Info);
+    }
+
+    /** The show is over: bring up the question that waited, if that phone is still there. */
+    private void AskNow()
+    {
+        if (!askLater || Presenter.InShow) return;
+        askLater = false;
+        if (Hub.Phones.FirstOrDefault(p => p.Pending) is { } phone) AskAbout(phone);
     }
 
     public void ShowWindow()
@@ -113,7 +145,10 @@ public partial class App : System.Windows.Application
         if (updateItem == null || tray == null) return;
         bool waiting = Updater.State == UpdateState.Available && Updater.Latest != null;
         updateItem.Text = waiting ? $"Install update {Updater.Latest!.ToString(3)}…" : Updater.State == UpdateState.Downloading ? "Downloading update…" : "Check for updates";
-        tray.Text = waiting ? $"PuppeTier · {Settings.Name} · update ready" : $"PuppeTier · {Settings.Name}";
+        var asking = Hub.Phones.FirstOrDefault(p => p.Pending);
+        var name = asking?.Name is { Length: > 30 } longName ? longName[..30] + "…" : asking?.Name; // Windows limits this text
+        tray.Text = asking != null ? $"PuppeTier · {name} wants to connect"
+            : waiting ? $"PuppeTier · {Settings.Name} · update ready" : $"PuppeTier · {Settings.Name}";
     }
 
     /** Closing the window keeps PuppeTier in the tray, so the phone stays connected. */
@@ -132,7 +167,7 @@ public partial class App : System.Windows.Application
     public async void RequestQuit()
     {
         if (quitting || window == null) return;
-        var connected = Ble.Phones.Where(p => p.Authed).Select(p => p.Name).ToList();
+        var connected = Hub.Phones.Where(p => p.Authed).Select(p => p.Name).ToList();
         if (connected.Count > 0)
         {
             ShowWindow();
@@ -146,7 +181,9 @@ public partial class App : System.Windows.Application
         if (quitting) return;
         quitting = true;
         Log.Write("quitting");
+        Hub?.Stop();
         Ble?.Stop();
+        Lan?.Stop();
         if (tray != null) { tray.Visible = false; tray.Dispose(); tray = null; }
         Shutdown();
     }

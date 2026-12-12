@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -35,6 +36,9 @@ public sealed class Presenter
     private string titlesKey = "";
     private string pin = "auto"; // "auto", "slides" or "keys": set from the phone
     private long? startedAt;
+    private bool showing;       // a slideshow is on the big screen (as far as the talk timer is concerned)
+    private bool endExpected;   // the phone just ended it
+    private int missed;         // looks in a row without a slideshow
     private bool keysBlank;
     private readonly SemaphoreSlim refreshing = new(1, 1);
 
@@ -42,7 +46,12 @@ public sealed class Presenter
 
     public string Source { get; private set; } = "keys";
     public ViewSnapshot? Current { get; private set; }
+    /** A slideshow runs in PowerPoint or Impress right now: the audience sees this screen. */
+    public bool InShow => state.InShow && !state.Ended;
     public event Action<ViewSnapshot>? Changed;
+
+    /** A file waits behind PowerPoint's Enable Editing button, and the presenter isn't busy in a browser or PDF. */
+    private bool NeedsEditing => state.ProtectedView && !Foreground.IsPresentingElsewhere;
 
     /** One line for the laptop window. */
     public string StatusText
@@ -56,6 +65,7 @@ public sealed class Presenter
                 if (state.Ended) return $"{deck.AppName} · {state.Name} · slideshow ended";
                 return $"{deck.AppName} · {state.Name} · slide {state.Slide} of {state.Total}";
             }
+            if (NeedsEditing) return "PowerPoint · Protected View: click Enable Editing";
             return Foreground.Target == IntPtr.Zero
                 ? "Waiting: click on your slides once"
                 : $"Sending keys to {Foreground.App}";
@@ -64,12 +74,26 @@ public sealed class Presenter
 
     public void Start() => Task.Run(async () =>
     {
+        TidyPictures();
         while (true)
         {
             try { await Refresh(); } catch { }
             await Task.Delay(700);
         }
     });
+
+    /** Slide pictures nobody looked at for two weeks. */
+    private static void TidyPictures()
+    {
+        try
+        {
+            var folder = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "PuppeTier", "thumbs"));
+            if (!folder.Exists) return;
+            foreach (var deckFolder in folder.GetDirectories())
+                if (deckFolder.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-14)) deckFolder.Delete(true);
+        }
+        catch { }
+    }
 
     public async Task Refresh()
     {
@@ -88,6 +112,7 @@ public sealed class Presenter
 
             (Source, deck, state) = ChooseSource(states);
             (titlesKey, titles) = known.TryGetValue(deck, out var t) && t.key == state.Key ? t : ("", new List<string>());
+            WatchShow();
             var snap = Build();
             if (snap.Signature != Current?.Signature)
             {
@@ -96,6 +121,28 @@ public sealed class Presenter
             }
         }
         finally { refreshing.Release(); }
+    }
+
+    /**
+     * The talk timer follows the slideshow, whether it was started from the phone or on the laptop:
+     * a show that begins on slide 1 is a new talk (0:00), one that begins later carries on with a running timer.
+     */
+    private void WatchShow()
+    {
+        if (state.InShow)
+        {
+            missed = 0;
+            if (showing || state.Ended || state.Slide < 1) return;
+            showing = true;
+            endExpected = false;
+            if (state.Slide == 1) startedAt = Now();
+            else startedAt ??= Now();
+        }
+        else if (showing && (endExpected || ++missed >= 3)) // once may just be PowerPoint being busy
+        {
+            showing = endExpected = false;
+            missed = 0;
+        }
     }
 
     private (string, ISlidesApp, PptState) ChooseSource(PptState[] states)
@@ -129,17 +176,22 @@ public sealed class Presenter
             await Refresh();
             return null;
         }
-        if (cmd is "next" or "start" or "startHere" or "goto") startedAt ??= Now();
 
         string? error;
         if (Source == "ppt")
         {
             var app = deck;
+            bool ended = state.Ended;
             error = await app.Invoke(() => app.Command(cmd, slide));
+            if (error == null && (cmd == "stop" || (cmd == "next" && ended))) endExpected = showing;
+            if (error == null && cmd == "start" && ended) startedAt = Now(); // "Start" on the end screen: the talk again
         }
         else
         {
             error = await Task.Run(() => Keys(cmd, slide));
+            // Nothing tells us when a browser or PDF show begins, so the first press starts the timer.
+            if (error == null && cmd == "start") startedAt = Now();
+            else if (error == null && (cmd is "next" or "startHere" or "goto")) startedAt ??= Now();
         }
         await Refresh();
         return error;
@@ -170,7 +222,7 @@ public sealed class Presenter
     public Task<byte[]?> Thumb(int index, string key)
     {
         var app = deck;
-        return app.Invoke(() => app.Thumb(index, key));
+        return app.Invoke(() => app.Thumb(index, key), canWait: true);
     }
 
     // ---------------------------------------------------------------- the view
@@ -184,6 +236,8 @@ public sealed class Presenter
             ["startedAt"] = startedAt,
             ["host"] = Environment.MachineName,
             ["poll"] = null,
+            ["note"] = NeedsEditing
+                ? "PowerPoint opened this file in Protected View. Click Enable Editing on the laptop to see pictures and notes here." : "",
             ["sources"] = new Dictionary<string, object?>
             {
                 ["deck"] = new Dictionary<string, object?> { ["available"] = false, ["name"] = "" },
@@ -233,7 +287,7 @@ public sealed class Presenter
             bool target = Foreground.Target != IntPtr.Zero;
             f["ready"] = target;
             f["hint"] = target ? "" : "Click on your slides on the laptop once";
-            f["canStart"] = target;
+            f["canStart"] = target && !Foreground.IsBrowser; // F5 would reload the page: see Keys()
             f["slide"] = 0;
             f["total"] = 0;
             f["title"] = ""; // never window titles: they can be anything the presenter has open

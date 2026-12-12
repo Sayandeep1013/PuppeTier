@@ -157,6 +157,8 @@
                         </Border>
                         <StackPanel Grid.Column="1">
                             <ui:TextBlock x:Name="ApprovalTitle" FontTypography="Subtitle" TextWrapping="Wrap" />
+                            <!-- Over Wi-Fi: the same 4 digits on both screens mean nobody is in between. -->
+                            <ui:TextBlock x:Name="ApprovalCode" FontTypography="BodyStrong" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
                             <ui:TextBlock x:Name="ApprovalBody" FontTypography="Body" TextWrapping="Wrap" Margin="0,4,0,0"
                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <WrapPanel Margin="0,16,0,0">
@@ -186,10 +188,25 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Border x:Name="Step1" Style="{StaticResource StepBadge}"><ui:TextBlock x:Name="Step1Text" Text="1" Style="{StaticResource StepNumber}" /></Border>
+                                <Border x:Name="Step1" Style="{StaticResource StepBadge}" VerticalAlignment="Top"><ui:TextBlock x:Name="Step1Text" Text="1" Style="{StaticResource StepNumber}" /></Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <ui:TextBlock Text="Install PuppeTier on your Android phone" Style="{StaticResource RowTitle}" />
-                                    <ui:TextBlock Text="Free. No account, no Wi-Fi." Style="{StaticResource RowCaption}" />
+                                    <ui:TextBlock Text="Free, no account. Scan this with the phone's camera, or open the address on the phone:" Style="{StaticResource RowCaption}" />
+                                    <ui:TextBlock Text="github.com/Sayandeep1013/PuppeTier" FontTypography="Body" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                    <WrapPanel Margin="0,12,0,0">
+                                        <!-- White around it in dark mode too: cameras need the quiet edge. -->
+                                        <Border Background="White" CornerRadius="8" Padding="8" Margin="0,0,16,8">
+                                            <Image Source="pack://application:,,,/Assets/get-phone-app.png" Width="112" Height="112"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                   AutomationProperties.Name="QR code: download PuppeTier for Android" />
+                                        </Border>
+                                        <ui:Button x:Name="CopyLinkButton" Content="Copy link" VerticalAlignment="Center" Margin="0,0,0,8"
+                                                   Click="CopyLink_Click">
+                                            <ui:Button.Icon>
+                                                <ui:SymbolIcon Symbol="Copy24" />
+                                            </ui:Button.Icon>
+                                        </ui:Button>
+                                    </WrapPanel>
                                 </StackPanel>
                             </Grid>
                             <Grid Margin="0,16,0,0">
@@ -200,7 +217,7 @@
                                 <Border x:Name="Step2" Style="{StaticResource StepBadge}"><ui:TextBlock x:Name="Step2Number" Text="2" Style="{StaticResource StepNumber}" /></Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <ui:TextBlock x:Name="Step2Text" Style="{StaticResource RowTitle}" />
-                                    <ui:TextBlock Text="Keep the phone near this laptop. Bluetooth must be on for both." Style="{StaticResource RowCaption}" />
+                                    <ui:TextBlock Text="Over Bluetooth, keep the phone near. Or put both on the same Wi-Fi, a hotspot or a USB cable." Style="{StaticResource RowCaption}" />
                                 </StackPanel>
                             </Grid>
                             <Grid Margin="0,16,0,0">
@@ -211,14 +228,14 @@
                                 <Border x:Name="Step3" Style="{StaticResource StepBadge}"><ui:TextBlock x:Name="Step3Number" Text="3" Style="{StaticResource StepNumber}" /></Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <ui:TextBlock Text="Click Allow here" Style="{StaticResource RowTitle}" />
-                                    <ui:TextBlock Text="Only the first time. After that the phone connects by itself." Style="{StaticResource RowCaption}" />
+                                    <ui:TextBlock Text="Only the first time for Bluetooth, and once for Wi-Fi. After that the phone connects by itself." Style="{StaticResource RowCaption}" />
                                 </StackPanel>
                             </Grid>
                         </StackPanel>
                     </ui:Card>
                 </StackPanel>
 
-                <ui:TextBlock Text="Status" Style="{StaticResource SectionHeader}" />
+                <ui:TextBlock Text="Ways to connect" Style="{StaticResource SectionHeader}" />
                 <ui:Card Style="{StaticResource RowCard}">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -234,6 +251,51 @@
                         <Ellipse x:Name="BluetoothDot" Grid.Column="2" Style="{StaticResource StatusDot}" />
                     </Grid>
                 </ui:Card>
+                <ui:CardControl x:Name="LanCard" Style="{StaticResource SettingCard}" Click="SettingCard_Click">
+                    <ui:CardControl.Icon>
+                        <ui:SymbolIcon x:Name="LanIcon" Symbol="Wifi124" />
+                    </ui:CardControl.Icon>
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <ui:TextBlock Text="Wi-Fi, hotspot or USB cable" Style="{StaticResource RowTitle}" />
+                            <ui:TextBlock x:Name="LanText" Style="{StaticResource RowCaption}" />
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:ToggleSwitch x:Name="LanToggle" AutomationProperties.Name="Connect over Wi-Fi, hotspot or USB cable" />
+                        <Ellipse x:Name="LanDot" Style="{StaticResource StatusDot}" />
+                    </StackPanel>
+                </ui:CardControl>
+                <ui:CardExpander x:Name="AddressCard" Margin="0,0,0,4" Padding="16,12" ContentPadding="16"
+                                 AutomationProperties.Name="Phone not showing up? Connect by address">
+                    <ui:CardExpander.Icon>
+                        <ui:SymbolIcon Symbol="Link24" />
+                    </ui:CardExpander.Icon>
+                    <ui:CardExpander.Header>
+                        <StackPanel>
+                            <ui:TextBlock Text="Phone not showing up? Connect by address" Style="{StaticResource RowTitle}" />
+                            <ui:TextBlock Text="For networks that keep devices from finding each other." Style="{StaticResource RowCaption}" />
+                        </StackPanel>
+                    </ui:CardExpander.Header>
+                    <StackPanel>
+                        <ui:TextBlock Text="On the phone: “Wi-Fi, hotspot or USB cable” shows its address. Keep that screen open and type the address here."
+                                      FontTypography="Body" TextWrapping="Wrap" Margin="0,0,0,12" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ui:TextBox x:Name="AddressBox" PlaceholderText="192.168.1.23" MaxLength="64" KeyDown="AddressBox_KeyDown"
+                                        AutomationProperties.Name="The phone's address" />
+                            <ui:Button x:Name="AddressButton" Grid.Column="1" Content="Connect" Margin="8,0,0,0" VerticalAlignment="Stretch"
+                                       Click="Address_Click" />
+                        </Grid>
+                        <ui:TextBlock x:Name="AddressResult" FontTypography="Body" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"
+                                      AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                </ui:CardExpander>
+
+                <ui:TextBlock Text="Status" Style="{StaticResource SectionHeader}" />
                 <ui:Card Style="{StaticResource RowCard}">
                     <Grid>
                         <Grid.ColumnDefinitions>

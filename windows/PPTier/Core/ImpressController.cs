@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -24,7 +23,7 @@ namespace PPTier.Core;
  */
 public sealed class ImpressController : ISlidesApp
 {
-    private readonly BlockingCollection<Action> queue = new();
+    private readonly JobQueue queue = new("Impress");
     private object? manager;
     private bool pastEnd; // Next was pressed on the last slide: LibreOffice shows its "click to exit" screen
 
@@ -34,23 +33,16 @@ public sealed class ImpressController : ISlidesApp
     public ImpressController()
     {
         Installed = Type.GetTypeFromProgID("com.sun.star.ServiceManager") != null;
-        var t = new Thread(() => { foreach (var job in queue.GetConsumingEnumerable()) job(); })
-        {
-            IsBackground = true,
-            Name = "Impress",
-        };
-        t.SetApartmentState(ApartmentState.STA);
-        t.Start();
     }
 
-    public Task<T> Invoke<T>(Func<T> work)
+    public Task<T> Invoke<T>(Func<T> work, bool canWait = false)
     {
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         queue.Add(() =>
         {
             try { tcs.SetResult(work()); }
             catch (Exception e) { manager = null; tcs.SetException(e); }
-        });
+        }, canWait);
         return tcs.Task;
     }
 
@@ -217,13 +209,13 @@ public sealed class ImpressController : ISlidesApp
 
     private static string KeyFor(string url, int total)
     {
-        long stamp = 0;
+        string stamp = JobQueue.ThisRun; // an unsaved deck: see PowerPointController.KeyFor
         try
         {
             if (!string.IsNullOrEmpty(url))
             {
                 var path = new Uri(url).LocalPath;
-                if (File.Exists(path)) stamp = File.GetLastWriteTimeUtc(path).Ticks;
+                if (File.Exists(path)) stamp = File.GetLastWriteTimeUtc(path).Ticks.ToString();
             }
         }
         catch { }

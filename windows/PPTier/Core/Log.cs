@@ -7,7 +7,7 @@ namespace PPTier.Core;
 public static class Log
 {
     private static readonly object Gate = new();
-    private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PuppeTier");
+    private static readonly string Folder = Settings.TestFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PuppeTier");
     public static readonly string FilePath = Path.Combine(Folder, "pptier.log");
 
     public static void Write(string message)
