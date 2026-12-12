@@ -441,7 +441,16 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** "Forget" on the laptop covers both ways. It says so over the way that's connected, so a talk never ends up asking again. */
     private fun learnOther(laptop: NearbyLaptop, way: Way, auth: Auth) {
-        if (auth.other == false) doubt(laptop, if (way == Way.Bluetooth) Way.Wifi else Way.Bluetooth)
+        val other = if (way == Way.Bluetooth) Way.Wifi else Way.Bluetooth
+        when (auth.other) {
+            false -> doubt(laptop, other)
+            // Allowed after all: an old doubt would keep this phone from switching over when this way drops.
+            true -> laptop.name?.let { name ->
+                if (other == Way.Bluetooth) prefs.setAllowedOverBluetooth(name, true)
+                else (laptop.lan?.id ?: prefs.lanId(name))?.let { prefs.doubtLinkKey(it, false) }
+            }
+            null -> {}
+        }
     }
 
     private fun onAuth(found: NearbyLaptop, way: Way, auth: Auth) {
@@ -551,6 +560,13 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
                     delay(500)
                 }
                 tries++
+                // A laptop on the same network announces itself every 2 s. Listen for that before trying Bluetooth, which
+                // can take long to give up when it's switched off.
+                val wifiMay = (laptop.lan?.id ?: laptop.name?.let(prefs::lanId))?.let(prefs::linkKeyGood) == true
+                if (wifiMay && inFront) for (i in 1..10) {
+                    if (_ui.value.nearby.firstOrNull(laptop::isSame)?.lan != null) break
+                    delay(250)
+                }
                 val now = _ui.value.nearby.firstOrNull(laptop::isSame)
                 val target = laptop.copy(ble = now?.ble ?: laptop.ble, lan = now?.lan ?: laptop.lan)
                 val hint = when {
@@ -565,7 +581,7 @@ class RemoteViewModel(private val app: Application) : AndroidViewModel(app) {
                 if (wifiAllowed && wifiHere && attempt(target, Way.Wifi, quiet = true) == Outcome.Answered) return@launch
                 if (target.ble != null && isAllowed(target, Way.Bluetooth)) {
                     // Out of Bluetooth range, don't wait long when the laptop is there on Wi-Fi right now.
-                    if (attempt(target, Way.Bluetooth, quiet = true, patience = if (wifiAllowed && now?.lan != null) 6000 else 20_000) == Outcome.Answered) return@launch
+                    if (attempt(target, Way.Bluetooth, quiet = true, patience = if (wifiMay && (now?.lan != null || tries <= 2)) 6000 else 20_000) == Outcome.Answered) return@launch
                 }
             }
         }
