@@ -34,7 +34,7 @@ It connects over **Bluetooth**, with no pairing. No Bluetooth on the laptop? The
 
 <table>
   <tr>
-    <td width="42%" align="center"><img src="docs/images/windows.png" alt="Laptop: PuppeTier for Windows, connected to a phone"></td>
+    <td width="42%" align="center"><img src="docs/images/windows.png" alt="Laptop: PuppeTier for Windows, with every way to connect a phone"></td>
     <td width="58%">
 
 **PuppeTier for Windows** is one small app that waits in the tray.
