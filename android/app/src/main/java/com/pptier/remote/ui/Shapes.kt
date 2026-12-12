@@ -21,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,12 +39,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -51,6 +52,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import kotlinx.coroutines.launch
+
+/**
+ * Paints [shape] instead of cutting the content to it: Android 8 loses everything inside a cut-out shape once it's turned,
+ * which left NEXT without its arrow.
+ */
+private fun Modifier.filled(shape: Shape, brush: Brush) = drawBehind { drawOutline(shape.createOutline(size, layoutDirection, this), brush) }
 
 /** The expressive shapes the app morphs between. */
 val ExpressiveShapes: List<RoundedPolygon> by lazy {
@@ -125,13 +132,17 @@ fun MorphingBadge(
         modifier
             .size(size)
             .graphicsLayer { rotationZ = rotation.value }
-            .clip(MorphShape(morph, progress.value))
-            .background(color),
+            .filled(MorphShape(morph, progress.value), SolidColor(color)),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.graphicsLayer { rotationZ = -rotation.value }, contentAlignment = Alignment.Center) { content() }
     }
 }
+
+/** This colour as text: the bright ones (golden, lime, amber) are darkened on a light screen, where they'd hardly show. */
+@Composable
+fun Color.asText(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() > 0.5f && luminance() > 0.25f) lerp(this, Color.Black, 0.45f) else this
 
 /** White or near-black, whichever reads better on [background]. */
 fun contentColorOn(background: Color): Color = if (background.luminance() > 0.55f) Color(0xFF1B1B1F) else Color.White
@@ -178,8 +189,7 @@ fun HeroShape(
             Modifier
                 .fillMaxSize(Back)
                 .graphicsLayer { rotationZ = turn }
-                .clip(backShape)
-                .background(color.copy(alpha = 0.2f))
+                .filled(backShape, SolidColor(color.copy(alpha = 0.2f)))
         )
         if (searchAlpha > 0f) {
             // While searching, two outlines of the back shape drift outwards, half a beat apart. Each one starts exactly
@@ -209,8 +219,7 @@ fun HeroShape(
             Modifier
                 .fillMaxSize(Back * 0.73f)
                 .graphicsLayer { rotationZ = -turn * 0.7f; scaleX = breathe; scaleY = breathe }
-                .clip(MorphShape(morph, progress.value))
-                .background(Brush.linearGradient(listOf(light, color))),
+                .filled(MorphShape(morph, progress.value), Brush.linearGradient(listOf(light, color))),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.graphicsLayer { rotationZ = turn * 0.7f }, contentAlignment = Alignment.Center) {

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,23 +12,9 @@ using Windows.Storage.Streams;
 
 namespace PPTier.Core;
 
-/** One phone connected over Bluetooth. */
-public sealed class Phone
-{
-    public required string Key { get; init; }
-    public string? Id { get; set; }
-    public string Name { get; set; } = "A phone";
-    public string Device { get; set; } = "";
-    public bool Authed { get; set; }
-    public bool Pending { get; set; }
-    public DateTime Since { get; } = DateTime.Now;
-    internal string? SentSlidesKey;
-    internal readonly SemaphoreSlim SendLock = new(1, 1);
-}
-
 /**
  * The laptop side of the phone link: a Bluetooth Low Energy service that phones connect to directly.
- * No Windows pairing, no Wi-Fi. See docs/specs/windows-app.md for the protocol.
+ * No Windows pairing, no Wi-Fi. It only carries messages; PhoneHub does the talking. See docs/specs/windows-app.md.
  */
 public sealed class BleServer
 {
@@ -38,28 +23,28 @@ public sealed class BleServer
     private static readonly Guid CommandUuid = new("6b1f0003-5d2a-4a5e-9e3c-707074696572");
     private static readonly Guid EventsUuid = new("6b1f0004-5d2a-4a5e-9e3c-707074696572");
 
-    private const byte KindJson = 1, KindPicture = 2;
+    private const string Via = "Bluetooth";
 
     private readonly Settings settings;
-    private readonly Presenter presenter;
+    private readonly PhoneHub hub;
     private GattServiceProvider? provider;
     private GattLocalCharacteristic? events;
-    private readonly ConcurrentDictionary<string, Phone> phones = new();
 
     public string Status { get; private set; } = "Starting Bluetooth…";
     public bool Ready { get; private set; }
-    public IReadOnlyList<Phone> Phones => phones.Values.Where(p => p.Id != null).OrderBy(p => p.Since).ToList();
+    /** This laptop has no Bluetooth that PuppeTier can use (not just switched off). */
+    public bool Unusable { get; private set; }
 
-    /** Bluetooth status or the list of phones changed. Raised on a background thread. */
+    /** This laptop has Bluetooth, but it's switched off. */
+    public bool Off { get; private set; }
+
+    /** Bluetooth status changed. Raised on a background thread. */
     public event Action? Changed;
-    /** A phone PuppeTier hasn't seen before wants to connect: ask the presenter. */
-    public event Action<Phone>? ApprovalNeeded;
 
-    public BleServer(Settings settings, Presenter presenter)
+    public BleServer(Settings settings, PhoneHub hub)
     {
         this.settings = settings;
-        this.presenter = presenter;
-        presenter.Changed += snap => _ = BroadcastAsync(snap);
+        this.hub = hub;
     }
 
     /** Keeps the service up: starts it, and restarts it after Bluetooth is turned off and on. */
@@ -67,8 +52,8 @@ public sealed class BleServer
     {
         while (!stopped)
         {
-            try { await CheckAsync(); await HeartbeatAsync(); }
-            catch (Exception e) { Log.Write("check failed: " + e); SetStatus("Bluetooth problem: " + e.Message, false); }
+            try { await CheckAsync(); }
+            catch (Exception e) { Log.Write("check failed: " + e); SetStatus("Bluetooth isn't answering. Trying again… If this stays, turn Bluetooth off and on.", false); }
             await Task.Delay(3000);
         }
     }
@@ -77,18 +62,18 @@ public sealed class BleServer
     {
         var adapter = await BluetoothAdapter.GetDefaultAsync();
         if (stopped) return;
-        if (adapter == null) { Teardown(); SetStatus("This laptop has no Bluetooth.", false); return; }
+        if (adapter == null) { Teardown(); SetStatus("No Bluetooth found on this laptop. Use Wi-Fi, hotspot or USB cable below.", false, unusable: true); return; }
         if (!adapter.IsLowEnergySupported || !adapter.IsPeripheralRoleSupported)
         {
             Teardown();
-            SetStatus("This laptop's Bluetooth can't host PuppeTier.", false);
+            SetStatus("This laptop's Bluetooth can't host PuppeTier. Use Wi-Fi, hotspot or USB cable below.", false, unusable: true);
             return;
         }
         var radio = await adapter.GetRadioAsync();
         if (radio != null && radio.State != RadioState.On)
         {
             Teardown();
-            SetStatus("Bluetooth is off. Turn it on in the Windows quick settings.", false);
+            SetStatus("Bluetooth is off. Turn it on in the Windows quick settings, or use the way below.", false, off: true);
             return;
         }
         if (provider == null) { Log.Write("starting GATT service"); await StartAsync(); return; }
@@ -96,19 +81,25 @@ public sealed class BleServer
         // creating a second one would leave phones talking to the old copy.
         if (!IsAdvertising(provider.AdvertisementStatus))
         {
+            // Some Bluetooth chips and company rules never let it through: don't keep promising.
+            if (++restarts >= 5) SetStatus("Bluetooth doesn't let PuppeTier be seen on this laptop. Use Wi-Fi, hotspot or USB cable below.", false);
             Log.Write($"advertising is {provider.AdvertisementStatus}; restarting it");
             try { provider.StartAdvertising(Advertising); } catch (Exception e) { Log.Write("restart failed: " + e.Message); }
         }
+        else { restarts = 0; SetStatus("Ready. Phones nearby can find this laptop.", true); } // clears a problem that's over
     }
 
     private static readonly GattServiceProviderAdvertisingParameters Advertising = new() { IsConnectable = true, IsDiscoverable = true };
 
     private static bool IsAdvertising(GattServiceProviderAdvertisementStatus s) => s.ToString().StartsWith("Started", StringComparison.Ordinal);
 
+    private const string CantStart = "Windows couldn't start Bluetooth for PuppeTier. Trying again… Turn Bluetooth off and on, or use Wi-Fi, hotspot or USB cable below.";
+    private int restarts;
+
     private async Task StartAsync()
     {
         var created = await GattServiceProvider.CreateAsync(ServiceUuid);
-        if (created.Error != BluetoothError.Success) { SetStatus($"Couldn't start Bluetooth ({created.Error}).", false); return; }
+        if (created.Error != BluetoothError.Success) { Log.Write($"GATT service: {created.Error}"); SetStatus(CantStart, false); return; }
         var p = created.ServiceProvider;
 
         var info = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object>
@@ -133,7 +124,8 @@ public sealed class BleServer
         });
         if (infoResult.Error != BluetoothError.Success || commandResult.Error != BluetoothError.Success || eventsResult.Error != BluetoothError.Success)
         {
-            SetStatus("Couldn't start Bluetooth (characteristics).", false);
+            Log.Write($"characteristics: {infoResult.Error}, {commandResult.Error}, {eventsResult.Error}");
+            SetStatus(CantStart, false);
             return;
         }
 
@@ -144,7 +136,7 @@ public sealed class BleServer
         {
             Log.Write($"advertising: {e.Status} ({e.Error})");
             if (IsAdvertising(e.Status)) SetStatus("Ready. Phones nearby can find this laptop.", true);
-            else SetStatus("Bluetooth paused. Restarting…", false);
+            else if (restarts < 5) SetStatus("Bluetooth paused. Restarting…", false);
         };
         provider = p;
         p.StartAdvertising(Advertising);
@@ -164,14 +156,17 @@ public sealed class BleServer
     /** Bluetooth went away: every phone is disconnected. The service itself is kept and re-advertised later. */
     private void Teardown()
     {
-        if (!phones.IsEmpty) { phones.Clear(); Changed?.Invoke(); }
+        hub.RemoveWhere(Via);
     }
 
-    private void SetStatus(string text, bool ready)
+    private void SetStatus(string text, bool ready, bool unusable = false, bool off = false)
     {
         if (Status == text && Ready == ready) return;
+        Log.Write("Bluetooth: " + text);
         Status = text;
         Ready = ready;
+        Unusable = unusable;
+        Off = off;
         Changed?.Invoke();
     }
 
@@ -187,184 +182,61 @@ public sealed class BleServer
             var bytes = Bytes(request.Value);
             if (request.Option == GattWriteOption.WriteWithResponse) request.Respond();
             var phone = PhoneFor(args.Session);
-            _ = Task.Run(() => HandleAsync(phone, bytes));
+            // A phone with small Bluetooth packets sends a longer message in parts, each with its place in the whole.
+            if (request.Offset > 0)
+            {
+                if (!parts.TryGetValue(phone.Key, out var start) || start.Length != request.Offset) return;
+                bytes = start.Concat(bytes).ToArray();
+            }
+            if (!IsWhole(bytes)) { if (bytes.Length < 8192) parts[phone.Key] = bytes; return; }
+            parts.TryRemove(phone.Key, out _);
+            _ = Task.Run(() => hub.HandleAsync(phone, bytes));
         }
         catch { }
         finally { deferral.Complete(); }
     }
 
+    private readonly ConcurrentDictionary<string, byte[]> parts = new();
+
+    private static bool IsWhole(byte[] json)
+    {
+        try { using var _ = JsonDocument.Parse(json); return true; }
+        catch (JsonException) { return false; }
+    }
+
     private Phone PhoneFor(GattSession session)
     {
         var key = session.DeviceId.Id;
-        return phones.GetOrAdd(key, k =>
+        return hub.GetOrAdd(key, k =>
         {
-            session.SessionStatusChanged += (s, e) =>
-            {
-                if (e.Status == GattSessionStatus.Closed && phones.TryRemove(k, out _)) Changed?.Invoke();
-            };
-            return new Phone { Key = k };
+            var sending = new SemaphoreSlim(1, 1);
+            var phone = new Phone { Key = k, Via = Via, Send = (kind, payload) => SendAsync(k, sending, kind, payload) };
+            session.SessionStatusChanged += (_, e) => { if (e.Status == GattSessionStatus.Closed) hub.Remove(phone); };
+            return phone;
         });
     }
 
     private void OnSubscribersChanged(GattLocalCharacteristic sender, object args)
     {
         var live = sender.SubscribedClients.Select(c => c.Session.DeviceId.Id).ToHashSet();
-        bool removed = false;
-        foreach (var key in phones.Keys)
-            if (!live.Contains(key) && phones.TryRemove(key, out _)) removed = true;
-        if (removed) Changed?.Invoke();
+        hub.RemoveWhere(Via, p => live.Contains(p.Key));
     }
-
-    private async Task HandleAsync(Phone phone, byte[] bytes)
-    {
-        JsonElement msg;
-        try { msg = JsonDocument.Parse(bytes).RootElement; } catch { return; }
-        var type = Str(msg, "t");
-        Log.Write($"<- {phone.Key[^17..]} {type}");
-        switch (type)
-        {
-            case "hello":
-                await HelloAsync(phone, msg);
-                break;
-            case "cmd":
-            {
-                int rid = msg.TryGetProperty("rid", out var r) && r.TryGetInt32(out var ri) ? ri : 0;
-                if (!phone.Authed) { await SendJsonAsync(phone, new { t = "res", rid, error = "Click Allow on the laptop first." }); return; }
-                int? slide = msg.TryGetProperty("slide", out var sl) && sl.TryGetInt32(out var si) ? si : null;
-                string? error;
-                try { error = await presenter.Run(Str(msg, "cmd") ?? "", slide, Str(msg, "source")); }
-                catch (Exception e) { error = "That didn't work: " + e.Message; }
-                await SendJsonAsync(phone, new { t = "res", rid, error });
-                break;
-            }
-            case "thumb":
-            {
-                if (!phone.Authed) return;
-                int index = msg.TryGetProperty("slide", out var sl) && sl.TryGetInt32(out var si) ? si : -1;
-                var key = Str(msg, "key") ?? "";
-                var jpeg = await presenter.Thumb(index, key);
-                if (jpeg == null) return;
-                var keyBytes = Encoding.UTF8.GetBytes(key);
-                var payload = new byte[3 + keyBytes.Length + jpeg.Length];
-                payload[0] = (byte)(index >> 8);
-                payload[1] = (byte)index;
-                payload[2] = (byte)keyBytes.Length;
-                keyBytes.CopyTo(payload, 3);
-                jpeg.CopyTo(payload, 3 + keyBytes.Length);
-                await SendAsync(phone, KindPicture, payload);
-                break;
-            }
-        }
-    }
-
-    private async Task HelloAsync(Phone phone, JsonElement msg)
-    {
-        var id = Str(msg, "id");
-        if (string.IsNullOrWhiteSpace(id)) return;
-        phone.Id = id;
-        phone.Name = Str(msg, "name") ?? "A phone";
-        phone.Device = Str(msg, "device") ?? "";
-        var record = settings.Remember(id, phone.Name, phone.Device);
-        settings.Save();
-
-        if (record.Allowed)
-        {
-            phone.Authed = true;
-            phone.Pending = false;
-            await SendAuthAsync(phone, "ok");
-            if (presenter.Current != null) await SendViewAsync(phone, presenter.Current);
-        }
-        else if (record.Blocked)
-        {
-            await SendAuthAsync(phone, "denied");
-        }
-        else
-        {
-            phone.Pending = true;
-            await SendAuthAsync(phone, "pending");
-            ApprovalNeeded?.Invoke(phone);
-        }
-        Changed?.Invoke();
-    }
-
-    /** The presenter clicked Allow or Block for a new phone. */
-    public async Task DecideAsync(Phone phone, bool allow)
-    {
-        if (phone.Id == null) return;
-        var record = settings.Remember(phone.Id, phone.Name, phone.Device);
-        record.Allowed = allow;
-        record.Blocked = !allow;
-        settings.Save();
-        phone.Pending = false;
-        phone.Authed = allow;
-        Changed?.Invoke();
-        await SendAuthAsync(phone, allow ? "ok" : "denied");
-        if (allow && presenter.Current != null) await SendViewAsync(phone, presenter.Current);
-    }
-
-    /** Forget a phone: it will have to be allowed again. */
-    public async Task ForgetAsync(string id)
-    {
-        settings.Forget(id);
-        foreach (var p in phones.Values.Where(p => p.Id == id))
-        {
-            p.Authed = false;
-            p.Pending = true;
-            await SendAuthAsync(p, "pending");
-            ApprovalNeeded?.Invoke(p);
-        }
-        Changed?.Invoke();
-    }
-
-    // ---------------------------------------------------------------- talking to phones
-
-    /** "Still here" every few seconds: Windows keeps the Bluetooth link up even if PuppeTier quits, so silence is the phone's only clue. */
-    private async Task HeartbeatAsync()
-    {
-        foreach (var p in phones.Values.Where(p => p.Authed).ToList()) await SendJsonAsync(p, new { t = "ping" });
-    }
-
-    private Task SendAuthAsync(Phone phone, string state) =>
-        SendJsonAsync(phone, new { t = "auth", state, laptop = settings.Name, color = settings.Color, pc = Environment.MachineName });
-
-    private async Task BroadcastAsync(ViewSnapshot snap)
-    {
-        foreach (var p in phones.Values.Where(p => p.Authed).ToList()) await SendViewAsync(p, snap);
-    }
-
-    private Task SendViewAsync(Phone phone, ViewSnapshot snap)
-    {
-        var fields = new Dictionary<string, object?>(snap.Fields) { ["t"] = "view", ["now"] = Presenter.Now(), ["slidesKey"] = snap.SlidesKey };
-        if (phone.SentSlidesKey != snap.SlidesKey)
-        {
-            fields["slides"] = snap.Slides;
-            phone.SentSlidesKey = snap.SlidesKey;
-        }
-        return SendAsync(phone, KindJson, JsonSerializer.SerializeToUtf8Bytes(fields));
-    }
-
-    private Task SendJsonAsync(Phone phone, object message) =>
-        SendAsync(phone, KindJson, JsonSerializer.SerializeToUtf8Bytes(message));
 
     /**
      * Splits a message into notifications: [kind][flags: 1 = last][piece number] + payload.
+     * Piece 0 is always the start of a message: after 255 the number goes back to 1, so long messages survive.
      * Pieces stay small: some phones silently drop notifications near the negotiated maximum.
      */
-    private async Task SendAsync(Phone phone, byte kind, byte[] payload)
+    private async Task<bool> SendAsync(string key, SemaphoreSlim sending, byte kind, byte[] payload)
     {
-        await phone.SendLock.WaitAsync();
+        await sending.WaitAsync();
         try
         {
             var ev = events;
-            var subscribed = ev?.SubscribedClients.ToList() ?? new();
-            var client = subscribed.FirstOrDefault(c => c.Session.DeviceId.Id == phone.Key);
-            if (ev == null || client == null)
-            {
-                Log.Write($"-> kind {kind}: no subscriber for {phone.Key} (subscribed: {string.Join(", ", subscribed.Select(c => c.Session.DeviceId.Id))})");
-                return;
-            }
+            var client = ev?.SubscribedClients.FirstOrDefault(c => c.Session.DeviceId.Id == key);
+            if (ev == null || client == null) { Log.Write($"-> kind {kind}: the phone isn't listening"); return false; }
             int max = Math.Clamp((int)client.MaxNotificationSize, 20, 182) - 3;
-            Log.Write($"-> kind {kind}, {payload.Length} bytes, chunk {max}");
+            if (payload.Length > 100) Log.Write($"-> kind {kind}, {payload.Length} bytes, chunk {max}");
             int piece = 0;
             for (int offset = 0; ; offset += max)
             {
@@ -373,21 +245,24 @@ public sealed class BleServer
                 var frame = new byte[n + 3];
                 frame[0] = kind;
                 frame[1] = (byte)(last ? 1 : 0);
-                frame[2] = (byte)piece++;
+                frame[2] = (byte)piece;
+                piece = piece == 255 ? 1 : piece + 1;
                 Array.Copy(payload, offset, frame, 3, n);
                 var result = await ev.NotifyValueAsync(Buffer(frame), client);
-                if (result.Status != GattCommunicationStatus.Success) Log.Write($"   notify failed: {result.Status} {result.ProtocolError}");
-                if (last) break;
+                if (result.Status != GattCommunicationStatus.Success)
+                {
+                    // One missing piece spoils the message, so don't bother with the rest.
+                    Log.Write($"   notify failed: {result.Status} {result.ProtocolError}");
+                    return false;
+                }
+                if (last) return true;
             }
         }
-        catch (Exception e) { Log.Write("   send error: " + e.Message); /* out of range; it will reconnect */ }
-        finally { phone.SendLock.Release(); }
+        catch (Exception e) { Log.Write("   send error: " + e.Message); return false; /* out of range; it will reconnect */ }
+        finally { sending.Release(); }
     }
 
     // ---------------------------------------------------------------- helpers
-
-    private static string? Str(JsonElement o, string name) =>
-        o.ValueKind == JsonValueKind.Object && o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private static IBuffer Buffer(byte[] bytes)
     {

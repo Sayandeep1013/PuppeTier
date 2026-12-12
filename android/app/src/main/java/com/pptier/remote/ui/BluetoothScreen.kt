@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -82,6 +83,7 @@ import com.pptier.remote.R
 import com.pptier.remote.RemoteViewModel
 import com.pptier.remote.bt.BluetoothKeyboard
 import com.pptier.remote.bt.BluetoothKeyboard.Status
+import kotlinx.coroutines.delay
 
 @Composable
 fun BluetoothScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
@@ -105,14 +107,21 @@ fun BluetoothScreen(vm: RemoteViewModel, contentPadding: PaddingValues) {
 private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingValues) {
     val colors = MaterialTheme.colorScheme
     val hosts by vm.bt.hosts.collectAsStateWithLifecycle()
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.bt.start() }
+    val permission = rememberPermissionAsker({ vm.bt.permissions() }) { vm.bt.start() }
     val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.bt.start() }
     var adding by remember { mutableStateOf(false) }
     val friendly = vm.bt.friendly
+    var locationOff by remember { mutableStateOf(vm.finder.needsLocationOn) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1500)
+            locationOff = vm.finder.needsLocationOn
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
         TopAppBar(
-            title = { Text("Bluetooth keyboard") },
+            title = { BarTitle("Bluetooth keyboard") },
             navigationIcon = {
                 IconButton(onClick = vm::openHome, shapes = IconButtonDefaults.shapes()) {
                     Icon(painterResource(R.drawable.ic_back), contentDescription = "Back to laptops nearby")
@@ -134,25 +143,34 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
                 Icon(painterResource(R.drawable.ic_bluetooth), null, modifier = Modifier.size(40.dp))
             }
             Text(
-                "A wireless clicker for any laptop. No Wi-Fi, nothing to install on the laptop.",
+                "A wireless clicker for any computer with Bluetooth. No Wi-Fi, nothing to install there.",
                 style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
+            Text(
+                "Keep PuppeTier on screen while you present: the keyboard disconnects when you leave the app.\n$START_THERE",
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
             )
 
             when (status) {
                 Status.Unsupported -> InfoCard(
                     "This phone can't act as a Bluetooth keyboard",
-                    "Use PuppeTier for Windows on the laptop instead. It also shows slide pictures and notes.",
+                    "The other way is to install PuppeTier for Windows on the laptop. It also shows slide pictures and notes.",
                     action = "Use PuppeTier for Windows", onAction = vm::openHome, icon = R.drawable.ic_laptop,
                 )
                 Status.NeedsPermission -> InfoCard(
                     "Allow nearby devices",
-                    "PuppeTier uses Bluetooth to find your laptop and work as its clicker.",
-                    action = "Allow", onAction = { permission.launch(vm.bt.permissions()) }, icon = R.drawable.ic_bluetooth,
+                    when {
+                        permission.blocked -> "Android doesn't ask again after a no. Open the settings, tap Permissions and allow Nearby devices (Location on Android 11 and older)."
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ->
+                            "PuppeTier uses Bluetooth to find your laptop and work as its clicker. On this Android version that permission is called Location. PuppeTier never looks up where you are."
+                        else -> "PuppeTier uses Bluetooth to find your laptop and work as its clicker."
+                    },
+                    action = if (permission.blocked) "Open settings" else "Allow", onAction = permission::ask, icon = R.drawable.ic_bluetooth,
                 )
                 Status.BluetoothOff -> InfoCard(
                     "Bluetooth is off",
                     "Turn it on to connect to your laptop.",
-                    action = "Turn on Bluetooth", onAction = { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }, icon = R.drawable.ic_bluetooth,
+                    action = "Turn on Bluetooth", onAction = { runCatching { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) } }, icon = R.drawable.ic_bluetooth,
                 )
                 Status.Starting -> BusyCard("Getting Bluetooth ready…", "This takes a second.")
                 is Status.Failed -> InfoCard("That didn't work", status.message, action = "Try again", onAction = vm.bt::dismissError)
@@ -163,7 +181,7 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
                         if (connecting != null) BusyCard("Connecting to ${connecting.host.name}…", "Make sure its Bluetooth is on.")
                         SectionHeader("Your laptops")
                         hosts.forEach { host ->
-                            HostCard(host, busy = host.address == connecting?.host?.address, enabled = connecting == null, subtitle = "Tap to connect") { vm.bt.connect(host) }
+                            HostCard(host, busy = host.address == connecting?.host?.address, enabled = true, subtitle = "Tap to connect") { vm.bt.connect(host) }
                         }
                         OutlinedButton(
                             onClick = { adding = true },
@@ -171,7 +189,7 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         ) { Text("Connect a new laptop") }
                     } else {
-                        ConnectNew(vm.bt, status, onCancel = if (hosts.isNotEmpty()) ({ adding = false }) else null)
+                        ConnectNew(vm.bt, status, locationOff, onCancel = if (hosts.isNotEmpty()) ({ adding = false }) else null)
                     }
                 }
             }
@@ -189,7 +207,7 @@ private fun BtHome(vm: RemoteViewModel, status: Status, contentPadding: PaddingV
 
 /** First-time connection: the phone finds the laptop (main path) or the laptop finds the phone (fallback). */
 @Composable
-private fun ConnectNew(bt: BluetoothKeyboard, status: Status, onCancel: (() -> Unit)?) {
+private fun ConnectNew(bt: BluetoothKeyboard, status: Status, locationOff: Boolean, onCancel: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val nearby by bt.nearby.collectAsStateWithLifecycle()
     val scanning by bt.scanning.collectAsStateWithLifecycle()
@@ -204,6 +222,8 @@ private fun ConnectNew(bt: BluetoothKeyboard, status: Status, onCancel: (() -> U
         bt.startScan()
         onDispose { bt.stopScan(); bt.endPairing() }
     }
+    // Location was just switched on: a search can work now.
+    LaunchedEffect(locationOff) { if (!locationOff) bt.startScan() }
 
     Card(
         shape = MaterialTheme.shapes.extraLarge,
@@ -230,7 +250,9 @@ private fun ConnectNew(bt: BluetoothKeyboard, status: Status, onCancel: (() -> U
                                 nearby.forEach { host ->
                                     HostCard(host, busy = false, enabled = true, subtitle = if (host.bonded) "Paired before · tap to connect" else "Tap to pair") { bt.pair(host) }
                                 }
-                                if (scanning) {
+                                if (locationOff) {
+                                    LocationCard()
+                                } else if (scanning) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Gap)) {
                                         LoadingIndicator(Modifier.size(36.dp))
                                         Text(
@@ -238,7 +260,7 @@ private fun ConnectNew(bt: BluetoothKeyboard, status: Status, onCancel: (() -> U
                                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                                         )
                                     }
-                                } else if (nearby.isEmpty()) {
+                                } else {
                                     FilledTonalButton(onClick = bt::startScan, shapes = ButtonDefaults.shapes()) { Text("Look again") }
                                 }
                             }
@@ -286,7 +308,7 @@ private fun HostCard(host: BluetoothKeyboard.Host, busy: Boolean, enabled: Boole
                 Icon(painterResource(R.drawable.ic_laptop), null, Modifier.size(24.dp), tint = colors.onSecondaryContainer)
             }
             Column(Modifier.weight(1f)) {
-                Text(host.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(host.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(if (busy) "Connecting…" else subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
             if (busy) LoadingIndicator(Modifier.size(36.dp))
@@ -296,6 +318,9 @@ private fun HostCard(host: BluetoothKeyboard.Host, busy: Boolean, enabled: Boole
 
 // ---------------------------------------------------------------- connected: the clicker
 
+/** F5 only starts a show in PowerPoint and Impress on Windows and Linux. */
+private const val START_THERE = "On a Mac, a Chromebook or in a browser, start the show on the computer. Then Next and Back work from here."
+
 @Composable
 private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentPadding: PaddingValues) {
     val colors = MaterialTheme.colorScheme
@@ -303,15 +328,18 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
     val hostView = LocalView.current
     var nextSignal by remember { mutableIntStateOf(0) }
     var backSignal by remember { mutableIntStateOf(0) }
-    var startedAt by remember { mutableStateOf<Long?>(null) }
+    val startedAt by vm.keyboardTalkStart.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var gotoOpen by remember { mutableStateOf(false) }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
     var confirmEnd by remember { mutableStateOf(false) }
+    // Back would drop the connection in the middle of a talk: ask, like Disconnect does.
+    BackHandler { confirmDisconnect = true }
 
     LaunchedEffect(Unit) {
         vm.presses.collect { cmd ->
-            if (cmd == "next") { nextSignal++; if (startedAt == null) startedAt = System.currentTimeMillis() } else backSignal++
+            if (cmd == "next") nextSignal++ else backSignal++
             hostView.performHapticFeedback(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
             )
@@ -321,20 +349,26 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
     BoxWithConstraints(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = Space.Edge, vertical = 8.dp)) {
         val wide = maxWidth > maxHeight && maxWidth >= 560.dp
 
+        val veryShort = isVeryShort(maxHeight)
+        val tight = isTight(if (wide) (maxWidth - Space.Edge) * 0.575f else maxWidth)
+        // With large text not everything fits above NEXT and BACK: this much of the screen scrolls, they keep their place.
+        val upper = maxHeight * (if (veryShort) 0.6f else 0.46f)
+
         val top: @Composable () -> Unit = {
+            if (tight) TalkTimer(startedAt, 0)
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 StatusDot(true)
                 Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                    Text(host.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Connected as a Bluetooth keyboard", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(host.name, style = MaterialTheme.typography.titleMedium, maxLines = if (tight) 2 else 1, overflow = TextOverflow.Ellipsis)
+                    Text("Connected as a Bluetooth keyboard", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, maxLines = if (tight) 4 else 1, overflow = TextOverflow.Ellipsis)
                 }
-                TalkTimer(startedAt, 0)
+                if (!tight) TalkTimer(startedAt, 0)
                 Box {
                     IconButton(onClick = { menu = true }, shapes = IconButtonDefaults.shapes()) {
                         Icon(painterResource(R.drawable.ic_more), contentDescription = "More options")
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
-                        MenuItem("Restart the timer", R.drawable.ic_replay, enabled = startedAt != null, onClick = { menu = false; startedAt = System.currentTimeMillis() })
+                        MenuItem("Restart the timer", R.drawable.ic_replay, enabled = startedAt != null, onClick = { menu = false; vm.keyboardTalkStart.value = System.currentTimeMillis() })
                         MenuItem(
                             "Volume buttons = Next/Back", R.drawable.ic_volume,
                             trailing = { Switch(checked = ui.volumeKeys, onCheckedChange = null) },
@@ -342,7 +376,7 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
                         )
                         HorizontalDivider()
                         MenuItem("Disconnect", R.drawable.ic_close, onClick = { menu = false; confirmDisconnect = true })
-                        MenuItem("Use PuppeTier for Windows", R.drawable.ic_laptop, onClick = { menu = false; vm.bt.disconnect(); vm.openHome() })
+                        MenuItem("Use PuppeTier for Windows", R.drawable.ic_laptop, onClick = { menu = false; confirmLeave = true })
                     }
                 }
             }
@@ -366,7 +400,13 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
             }
         }
 
-        val tip = if (ui.volumeKeys) "Volume down = next · volume up = back" else "Turn on volume buttons in the ⋮ menu"
+        val tips: @Composable () -> Unit = {
+            Text(
+                if (ui.volumeKeys) "Volume down = next · volume up = back" else "Turn on volume buttons in the ⋮ menu",
+                style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant,
+            )
+            Text("$START_THERE Keep PuppeTier on screen.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
 
         if (wide) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.Edge)) {
@@ -374,15 +414,22 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
                 Column(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.Gap)) {
                     top()
                     actions()
-                    Text(tip, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                    tips()
                 }
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.Gap)) {
-                top()
-                actions()
+                if (!veryShort) top()
+                val scroll = rememberScrollState()
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = upper).fadingEdges(scroll).verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(Space.Gap),
+                ) {
+                    if (veryShort) top()
+                    actions()
+                    tips()
+                }
                 buttons(Modifier.weight(1f).fillMaxWidth())
-                Text(tip, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
     }
@@ -391,6 +438,10 @@ private fun BtRemote(vm: RemoteViewModel, host: BluetoothKeyboard.Host, contentP
     if (confirmDisconnect) ConfirmDialog(
         "Disconnect from ${host.name}?", "The phone stops working as its clicker until you connect again.", "Disconnect", R.drawable.ic_close,
         onConfirm = vm.bt::disconnect, onDismiss = { confirmDisconnect = false },
+    )
+    if (confirmLeave) ConfirmDialog(
+        "Stop being a keyboard?", "The phone disconnects from ${host.name} and looks for laptops with PuppeTier.", "Switch", R.drawable.ic_laptop,
+        onConfirm = { vm.bt.disconnect(); vm.openHome() }, onDismiss = { confirmLeave = false },
     )
     if (confirmEnd) ConfirmDialog(
         "End the slideshow?", "This presses Esc on ${host.name}.", "End slideshow", R.drawable.ic_stop,

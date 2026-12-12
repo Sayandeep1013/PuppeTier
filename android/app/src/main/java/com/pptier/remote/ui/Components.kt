@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,12 +65,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pptier.remote.BuildConfig
@@ -103,6 +109,28 @@ fun ShapeBadge(
         CompositionLocalProvider(LocalContentColor provides contentColorOn(color)) { content() }
     }
 }
+
+/** A top bar's title: smaller or on two lines rather than cut off, on narrow phones and with large text. */
+@Composable
+internal fun BarTitle(text: String) {
+    val style = MaterialTheme.typography.titleLarge
+    Text(
+        text,
+        style = style.copy(lineHeight = 1.15.em),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize),
+        modifier = Modifier.heightIn(max = 60.dp),
+    )
+}
+
+/** Less room than a top row with a timer and buttons needs: it goes on two lines then. */
+@Composable
+internal fun isTight(width: Dp): Boolean = width < 300.dp * LocalDensity.current.fontScale
+
+/** Too low to keep the top row in place above the scrolling part: it scrolls along then. */
+@Composable
+internal fun isVeryShort(height: Dp): Boolean = height < 330.dp * LocalDensity.current.fontScale
 
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
@@ -153,7 +181,14 @@ internal fun InfoCard(
 
 /** Something is happening: an expressive loading shape, what it is, and how to stop it if that makes sense. */
 @Composable
-internal fun BusyCard(title: String, body: String, onCancel: (() -> Unit)? = null, accent: Color = MaterialTheme.colorScheme.primary) {
+internal fun BusyCard(
+    title: String,
+    body: String,
+    onCancel: (() -> Unit)? = null,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    /** Digits to compare with the laptop's screen, shown large. */
+    code: String? = null,
+) {
     val colors = MaterialTheme.colorScheme
     Card(
         shape = MaterialTheme.shapes.extraLarge,
@@ -167,6 +202,14 @@ internal fun BusyCard(title: String, body: String, onCancel: (() -> Unit)? = nul
                     Text(title, style = MaterialTheme.typography.titleMedium)
                     Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
+            }
+            if (code != null) {
+                Text(
+                    code,
+                    style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 8.sp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = code.toList().joinToString(" ") },
+                )
             }
             if (onCancel != null) {
                 OutlinedButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
@@ -189,7 +232,7 @@ internal fun ConfirmDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(painterResource(icon), null) },
         title = { Text(title, textAlign = TextAlign.Center) },
-        text = { Text(body) },
+        text = { Text(body, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { Button(onClick = { onDismiss(); onConfirm() }, shapes = ButtonDefaults.shapes()) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text("Cancel") } },
     )
@@ -363,9 +406,11 @@ internal fun AboutSheet(vm: RemoteViewModel, live: Boolean, onDismiss: () -> Uni
                     LoadingIndicator(Modifier.size(40.dp))
                     Text("Checking for updates…", style = MaterialTheme.typography.bodyLarge)
                 }
-                is UpdateState.UpToDate -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Gap)) {
-                    ShapeBadge(MaterialShapes.Cookie6Sided, colors.primary, 40.dp) { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp)) }
-                    Text("You have the newest version.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                is UpdateState.UpToDate -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.Gap)) {
+                        ShapeBadge(MaterialShapes.Cookie6Sided, colors.primary, 40.dp) { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp)) }
+                        Text("You have the newest version.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    }
                     TextButton(onClick = vm.updater::check, shapes = ButtonDefaults.shapes()) { Text("Check again") }
                 }
                 is UpdateState.Unavailable -> Text(s.reason, style = MaterialTheme.typography.bodyLarge)
@@ -376,6 +421,12 @@ internal fun AboutSheet(vm: RemoteViewModel, live: Boolean, onDismiss: () -> Uni
                 else -> UpdateCard(s, vm.updater, live)
             }
 
+            SectionHeader("Before a talk")
+            Text(
+                "Keep PuppeTier on screen and switch on Do Not Disturb. A call won't move the slides.",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+
             SectionHeader("Help")
             OtherWayCard(
                 icon = R.drawable.ic_code,
@@ -383,13 +434,13 @@ internal fun AboutSheet(vm: RemoteViewModel, live: Boolean, onDismiss: () -> Uni
                 body = "Opens the PuppeTier page on GitHub",
                 onClick = {
                     runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${BuildConfig.GITHUB_REPO}")))
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://$PAGE")))
                     }
                 },
             )
             HorizontalDivider(Modifier.padding(top = 4.dp))
             Text(
-                "No account, no ads, no tracking. PuppeTier talks to your laptop over Bluetooth, and only goes online to check for updates.",
+                "No account, no ads, no tracking. PuppeTier talks to your laptop over Bluetooth or your own Wi-Fi, hotspot or cable, and only goes online to check for updates.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )

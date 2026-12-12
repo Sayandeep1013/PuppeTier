@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <Resource Include="Assets\pptier.png" />
+    <Resource Include="Assets\get-phone-app.png" /> <!-- QR code: the newest PuppeTier-Android.apk -->
   </ItemGroup>
 
 </Project>

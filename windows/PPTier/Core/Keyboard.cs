@@ -101,6 +101,26 @@ public sealed class ForegroundTracker
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
 }
 
+/** The laptop's screen as a whole. */
+internal static class Screens
+{
+    /** Something fills a screen: a slideshow in a browser or PDF viewer, most likely. */
+    public static bool FullScreen => SHQueryUserNotificationState(out int state) == 0 && state is (2 or 3 or 4); // busy, Direct3D, presentation mode
+
+    /** While a phone is connected the laptop doesn't doze off mid-talk. Call it from the window's thread: Windows ties it to that. */
+    public static void KeepAwake(bool on)
+    {
+        if (on == awake) return;
+        awake = on;
+        SetThreadExecutionState(0x80000000u | (on ? 0x3u : 0u)); // until changed: system and display
+    }
+
+    private static bool awake;
+
+    [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
+    [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
+}
+
 /** Presses keys in whatever window is in front: works for Google Slides, PDFs, Canva, Keynote on the web… */
 public static class KeyPresser
 {

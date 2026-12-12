@@ -1,0 +1,104 @@
+name: Try on other devices
+
+# Runs both apps on kinds of devices nobody here owns: the phone app on emulators from Android 8 up, with small
+# and large screens and big text; the Windows app on other Windows versions and an ARM PC, all without Bluetooth.
+# Each connects over the network link to the pretend other half in tools/link-test.
+# Bluetooth, hotspots and USB tethering can't be tested here: see docs/TESTING.md.
+
+on:
+  push:
+    paths: ['.github/workflows/devices.yml', '.github/device-tests/**']
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v6
+        with: { gradle-version: '9.9.3' }
+      - run: gradle :app:assembleGithubDebug
+        working-directory: android
+      - uses: actions/upload-artifact@v7
+        with: { name: test-apk, path: android/app/build/outputs/apk/github/debug/app-github-debug.apk, retention-days: 3 }
+
+  phone:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 26, target: google_apis, profile: 'Nexus 5X' }   # Android 8
+          - { api: 28, target: google_apis, profile: 'pixel_2' }    # Android 9
+          - { api: 29, target: google_apis, profile: 'pixel_3a' }   # Android 10
+          - { api: 30, target: google_apis, profile: 'pixel_4' }    # Android 11: the last with Location for Bluetooth
+          - { api: 31, target: google_apis, profile: 'pixel_5' }    # Android 12: the first with Nearby devices
+          - { api: 33, target: google_apis, profile: 'pixel_6' }    # Android 13
+          - { api: 34, target: google_apis, profile: 'pixel_7' }    # Android 14
+          - { api: 35, target: google_apis, profile: 'pixel_8' }    # Android 15
+          - { api: 36, target: google_apis, profile: 'pixel_tablet' } # Android 16, a tablet
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: test-apk }
+      - uses: actions/setup-node@v6
+        with: { node-version: '24' }
+      - name: Let the emulator use the hardware
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          profile: ${{ matrix.profile }}
+          arch: x86_64
+          force-avd-creation: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 .github/device-tests/phone.py app-github-debug.apk
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: 'shots-android-${{ matrix.api }}', path: shots, retention-days: 7 }
+
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet publish windows/PPTier/PPTier.csproj -c Release -o out
+      - uses: actions/upload-artifact@v7
+        with: { name: test-exe, path: out/PuppeTier.exe, retention-days: 3 }
+
+  laptop:
+    needs: exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, impress: true }      # the same generation as Windows 10
+          - { os: windows-2025, impress: true }      # the same generation as Windows 11 24H2
+          - { os: windows-11-arm, impress: false }   # an ARM laptop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: test-exe }
+      - uses: actions/setup-node@v6
+        with: { node-version: '24' }
+      - if: matrix.impress
+        run: |
+          choco install libreoffice-fresh -y --no-progress
+          python -m pip install -q python-pptx
+      - shell: powershell
+        run: ./.github/device-tests/laptop.ps1 -Exe (Resolve-Path PuppeTier.exe) ${{ matrix.impress && '-Impress' || '' }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: 'shots-${{ matrix.os }}', path: shots, retention-days: 7 }

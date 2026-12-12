@@ -9,7 +9,7 @@ body:
     id: version
     attributes:
       label: PuppeTier version
-      placeholder: "1.0.1"
+      placeholder: "1.1.0"
     validations:
       required: true
   - type: input
@@ -20,24 +20,38 @@ body:
     validations:
       required: true
   - type: dropdown
+    id: way
+    attributes:
+      label: Connected over
+      multiple: true
+      options: [Bluetooth, The same Wi-Fi, "The phone's hotspot", "The laptop's hotspot", USB cable, Bluetooth keyboard (no PuppeTier on the laptop), None of them worked]
+    validations:
+      required: true
+  - type: dropdown
     id: app
     attributes:
       label: Presenting with
       multiple: true
-      options: [PowerPoint, LibreOffice Impress, Google Slides / a browser, A PDF viewer, Bluetooth keyboard mode]
+      options: [PowerPoint, LibreOffice Impress, Google Slides / a browser, A PDF viewer, Other]
   - type: textarea
     id: results
     attributes:
       label: Results
       value: |
-        A1 A2 A3:
+        A1 A2 A3 A4 A5:
         B1 B2 B3 B4 B5:
-        C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13:
-        D1 D2 D3:
-        E1 E2 E3 E4:
+        W1 W2 W3 W4 W5 W6 W7 W8:
+        C0 C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17:
+        D1 D2 D3 D4:
+        E1 E2 E3 E4 E5 E6 E7 E8:
         Extras tried:
     validations:
       required: true
+  - type: input
+    id: special
+    attributes:
+      label: Anything special about your devices?
+      placeholder: "VPN, company laptop, large text, small screen, two monitors…"
   - type: textarea
     id: problems
     attributes:

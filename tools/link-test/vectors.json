@@ -1,0 +1,40 @@
+{
+  "about": "Fixed test keys for docs/specs/wifi-link.md. Hex, except body1..3 (the exact text sent) and code. Never use these keys for anything real.",
+  "laptop": {
+    "spki": "3059301306072a8648ce3d020106082a8648ce3d03010703420004095150649b1280eb1cff03b5b05bc9b07a94fcbfe1d92fdf327b344b1f4e5eac0c5d8d042b96f9331195ca192f0985b45298af187e3293f64048fb850b6fa75e",
+    "pkcs8": "308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b0201010420ebe17fd905798596752f0f7afdf1dc62ff1a67c27524a19e9e3876a307d8d956a14403420004095150649b1280eb1cff03b5b05bc9b07a94fcbfe1d92fdf327b344b1f4e5eac0c5d8d042b96f9331195ca192f0985b45298af187e3293f64048fb850b6fa75e"
+  },
+  "phone": {
+    "spki": "3059301306072a8648ce3d020106082a8648ce3d03010703420004690a13494164dc9629cade12da37f5b6412635bcf1aeb625bee327b5928e97f9fa63260743fe885144757ad6ecbb9b90f0b1495bcaba849708cdbc285862d76a",
+    "pkcs8": "308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b020101042021fc6a2e891f5ef2b9c470c8a7012b50052dcc4181dfedc737f2ef42c09891f2a14403420004690a13494164dc9629cade12da37f5b6412635bcf1aeb625bee327b5928e97f9fa63260743fe885144757ad6ecbb9b90f0b1495bcaba849708cdbc285862d76a"
+  },
+  "body1": "{\"app\":\"pptier\",\"v\":1,\"t\":\"lan1\",\"id\":\"0011223344556677\",\"name\":\"Orange Guava\",\"color\":\"#FF8F1F\",\"pc\":\"REIN\",\"n\":\"8899aabbccddeeff\",\"commit\":\"hasAiAxUfC9DK8I8NSh2umeEdUq5B9zOSaUAepzaC9A=\"}",
+  "body2": "{\"t\":\"lan2\",\"v\":1,\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaQoTSUFk3JYpyt4S2jf1tkEmNbzxrrYlvuMntZKOl/n6YyYHQ/6IUUR1etbsu5uQ8LFJW8q6hJcIzbwoWGLXag==\"}",
+  "body3": "{\"t\":\"lan3\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECVFQZJsSgOsc/wO1sFvJsHqU/L/h2S/fMns0Sx9OXqwMXY0EK5b5MxGVyhkvCYW0UpivGH4yk/ZASPuFC2+nXg==\"}",
+  "T": "179ec8b64dd76af0c3bc82a2f1017a23673fb9b6bbb0c70a5717a2ab26f09e0c",
+  "Z": "0667f75d41cf49455a6e1efbcdbef9871b81fd687dce5dbbe97f543aa96dfbc3",
+  "keyPhoneToLaptop": "010cb885ed76e6edc8abcc8ea60fc9b057597464eb1ecd9655402e2f1f0e189a",
+  "keyLaptopToPhone": "c9bad293bb0f420e60200613b9802152510f4e62015d047e48f2c6bf2493259a",
+  "codeBytes": "bd440d8a",
+  "code": "3738",
+  "linkKey": "a8fb6728bae3fe909237c02429c58fcadbfabc1c5280de4a07e9e60c84bcc8c6",
+  "proofPhone": "feec8aeb046c51400a4a34ad191270fcef34bd11927ccb68f76337171768ca5b",
+  "proofLaptop": "c2ef0de998c4a9b3c0f11b190b370c74e70774786075b272f8c000f15fbf4dd7",
+  "frames": {
+    "phoneToLaptop0": {
+      "counter": 0,
+      "plain": "017b2274223a2270696e67227d",
+      "body": "ea6a82d59f7c2ed2db3d2244ca467076637bc1e83141e9701af53140ea"
+    },
+    "laptopToPhone0": {
+      "counter": 0,
+      "plain": "017b2274223a2270696e67227d",
+      "body": "5eb844b418ed284b39f54f7dc54f83fe180416baea1b6abbbff2945fb2"
+    },
+    "laptopToPhone1": {
+      "counter": 1,
+      "plain": "017b2274223a2270696e67227d",
+      "body": "9e94bb7b96c9e665488237e9beb754f62861de4ee2f1926de686817621"
+    }
+  }
+}

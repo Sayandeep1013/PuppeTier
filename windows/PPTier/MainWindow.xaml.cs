@@ -28,16 +28,23 @@ public partial class MainWindow : FluentWindow
     private Phone? asking;
     private int connectedCount;
     private bool deciding;
+    private bool settling;
+    private readonly DispatcherTimer settleTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private string phonesSignature = "";
     private string? confirmingForget;
     private readonly DispatcherTimer confirmTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer noteTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private readonly DispatcherTimer helpTimer = new() { Interval = TimeSpan.FromSeconds(6) };
+    private bool openedHelp;
     private bool closingConfirmed;
 
     public MainWindow(App app)
     {
         this.app = app;
         InitializeComponent();
+        // 1366×768 laptops, and bigger ones at 150%: keep the title bar and its close button on the screen.
+        MinHeight = Math.Min(MinHeight, SystemParameters.WorkArea.Height);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height - 16);
         color = (Color)ColorConverter.ConvertFromString(app.Settings.Color);
 
         bool watching = false;
@@ -53,8 +60,9 @@ public partial class MainWindow : FluentWindow
         };
 
         NameText.Text = app.Settings.Name;
+        LanStep2.Text = $"2. On the phone, open PuppeTier, tap “Wi-Fi, hotspot or USB cable”, then “{app.Settings.Name}”.";
         Step2Text.Text = $"Open it and tap “{app.Settings.Name}”";
-        FooterText.Text = "Bluetooth only: no Wi-Fi, no account.";
+        FooterText.Text = "Straight from phone to laptop. No account, nothing goes through the internet.";
         ApplyColors();
         BuildHero();
 
@@ -64,12 +72,28 @@ public partial class MainWindow : FluentWindow
         TrayToggle.IsChecked = app.Settings.KeepInTray;
         TrayToggle.Checked += (_, _) => { app.Settings.KeepInTray = true; app.Settings.Save(); };
         TrayToggle.Unchecked += (_, _) => { app.Settings.KeepInTray = false; app.Settings.Save(); };
+        LanToggle.IsChecked = app.Settings.Lan;
+        LanToggle.Checked += (_, _) => app.Lan.SetEnabled(true);
+        LanToggle.Unchecked += (_, _) => app.Lan.SetEnabled(false);
+
+        // Without Bluetooth, the other way is the one to use: show how, without a click. Once, and only when no phone is on yet.
+        helpTimer.Tick += (_, _) =>
+        {
+            helpTimer.Stop();
+            if (!app.Ble.Ready && app.Settings.Lan && !app.Hub.Phones.Any(p => p.Authed)) LanCard.IsExpanded = openedHelp = true;
+        };
+        helpTimer.Start();
+        LanCard.Expanded += (_, _) => LanHint.Visibility = Visibility.Collapsed;
+        LanCard.Collapsed += (_, _) => LanHint.Visibility = Visibility.Visible;
 
         confirmTimer.Tick += (_, _) => { confirmTimer.Stop(); confirmingForget = null; phonesSignature = ""; Refresh(); };
+        settleTimer.Tick += (_, _) => { settleTimer.Stop(); settling = false; Refresh(); };
         noteTimer.Tick += (_, _) => { noteTimer.Stop(); NoteBar.IsOpen = false; };
 
         app.Ble.Changed += () => Dispatcher.BeginInvoke(Refresh);
-        app.Ble.ApprovalNeeded += _ => Dispatcher.BeginInvoke(Refresh);
+        app.Lan.Changed += () => Dispatcher.BeginInvoke(Refresh);
+        app.Hub.Changed += () => Dispatcher.BeginInvoke(Refresh);
+        app.Hub.ApprovalNeeded += _ => Dispatcher.BeginInvoke(Refresh);
         app.Presenter.Changed += _ => Dispatcher.BeginInvoke(Refresh);
         app.Updater.Changed += () => Dispatcher.BeginInvoke(RefreshUpdates);
         Refresh();
@@ -110,31 +134,53 @@ public partial class MainWindow : FluentWindow
         ApprovalCard.BorderBrush = fill;
         HeroGlyph.Foreground = new SolidColorBrush(Accent.On(color));
         phonesSignature = "";  // rebuild the phone rows with the new colours
-        if (IsInitialized && app.Ble != null) Refresh();
+        if (IsInitialized && app.Hub != null) Refresh();
     }
 
     // ---------------------------------------------------------------- state → screen
 
     private void Refresh()
     {
-        bool bluetoothReady = app.Ble.Ready;
+        bool bluetoothReady = app.Ble.Ready, lanReady = app.Lan.Ready, reachable = bluetoothReady || lanReady;
         BluetoothText.Text = app.Ble.Status;
-        BluetoothDot.Fill = new SolidColorBrush(bluetoothReady ? Good : Waiting);
+        BluetoothDot.Fill = new SolidColorBrush(bluetoothReady ? Good : app.Ble.Unusable ? Idle : Waiting);
+        BluetoothButton.Visibility = app.Ble.Off ? Visibility.Visible : Visibility.Collapsed;
+        LanText.Text = app.Lan.Status;
+        LanDot.Fill = new SolidColorBrush(lanReady ? Good : Idle);
+        LanIcon.Symbol = app.Settings.Lan ? SymbolRegular.Wifi124 : SymbolRegular.WifiOff24;
         SlidesText.Text = app.Presenter.StatusText;
         var view = app.Presenter.Current?.Fields;
         bool slidesReady = view != null && view.TryGetValue("ready", out var r) && r is true;
         bool keys = view != null && view.TryGetValue("source", out var s) && s as string == "keys";
         SlidesDot.Fill = new SolidColorBrush(slidesReady ? Good : Idle);
         SlidesIcon.Symbol = keys ? SymbolRegular.Keyboard24 : SymbolRegular.SlideMultiple24;
-        ShowRings(bluetoothReady);
+        ShowRings(reachable);
 
-        var phones = app.Ble.Phones;
-        asking = phones.FirstOrDefault(p => p.Pending);
+        var phones = app.Hub.Phones;
+        var before = asking;
+        // The question on screen stays until it's answered or its phone is gone, even when another phone asks.
+        asking = phones.FirstOrDefault(p => p.Pending && p == before) ?? phones.FirstOrDefault(p => p.Pending);
         if (asking != null)
         {
+            if (before != null && before != asking)
+            {
+                // A different phone than a moment ago: don't let a click meant for the other one through.
+                settling = true;
+                settleTimer.Stop();
+                settleTimer.Start();
+            }
             ApprovalTitle.Text = $"{asking.Name} wants to control your slides";
-            ApprovalBody.Text = $"{(string.IsNullOrWhiteSpace(asking.Device) ? "A phone" : asking.Device)} nearby. Allow it if it's yours: it will be able to move your slides and see your notes.";
-            AllowButton.IsEnabled = BlockButton.IsEnabled = !deciding;
+            string device = string.IsNullOrWhiteSpace(asking.Device) ? "A phone" : asking.Device;
+            bool wifi = asking.Code != null;
+            ApprovalCode.Text = $"Check that both screens show {asking.Code}";
+            ApprovalCode.Visibility = wifi ? Visibility.Visible : Visibility.Collapsed;
+            var record = asking.Id == null ? null : app.Settings.Phone(asking.Id);
+            string known = record?.Allowed != true ? ""
+                : wifi && record.LanKey != null ? " A phone by this name was allowed before, but this one couldn't prove it's the same. Only allow it if the code matches."
+                : wifi ? " You already allowed it over Bluetooth; Wi-Fi asks once too."
+                : " You already allowed it over Wi-Fi; Bluetooth asks once too.";
+            ApprovalBody.Text = $"{device} {(wifi ? "on the same network" : "nearby")}. Allow it if it's yours: it will be able to move your slides and see your notes.{known}";
+            AllowButton.IsEnabled = BlockButton.IsEnabled = !deciding && !settling;
             if (ApprovalCard.Visibility != Visibility.Visible)
             {
                 ApprovalCard.Visibility = Visibility.Visible;
@@ -151,15 +197,22 @@ public partial class MainWindow : FluentWindow
         var live = phones.FirstOrDefault(p => p.Authed);
         (ReadyText.Text, ReadyDot.Fill) = connected switch
         {
-            _ when !bluetoothReady => ("Not visible to phones yet", (Brush)new SolidColorBrush(Waiting)),
-            0 => ("Ready · phones nearby can see this laptop", new SolidColorBrush(Good)),
+            0 when bluetoothReady && lanReady => ("Ready · connect over Bluetooth or Wi-Fi", (Brush)new SolidColorBrush(Good)),
+            0 when bluetoothReady => ("Ready · phones nearby can see this laptop", new SolidColorBrush(Good)),
+            0 when lanReady => ("Ready over Wi-Fi · phones on the same network can see this laptop", new SolidColorBrush(Good)),
+            0 => ("Not visible to phones yet", new SolidColorBrush(Waiting)),
             1 => ($"Connected to {live!.Name}", new SolidColorBrush(Good)),
             _ => ($"{connected} phones connected", new SolidColorBrush(Good)),
         };
-        BluetoothIcon.Symbol = !bluetoothReady ? SymbolRegular.BluetoothDisabled24 : connected > 0 ? SymbolRegular.BluetoothConnected24 : SymbolRegular.Bluetooth24;
+        BluetoothIcon.Symbol = !bluetoothReady ? SymbolRegular.BluetoothDisabled24 : phones.Any(p => p.Authed && p.Via == "Bluetooth") ? SymbolRegular.BluetoothConnected24 : SymbolRegular.Bluetooth24;
         // The how-to steps are for the first time; once a phone is allowed they only take up room.
-        StepsSection.Visibility = app.Settings.Phones.Any(p => p.Allowed) ? Visibility.Collapsed : Visibility.Visible;
-        if (connected > connectedCount) Celebrate();
+        StepsSection.Visibility = app.Settings.KnownPhones().Any(p => p.Allowed) ? Visibility.Collapsed : Visibility.Visible;
+        LanGetApp.Visibility = StepsSection.Visibility;
+        if (connected > connectedCount)
+        {
+            Celebrate();
+            if (openedHelp) LanCard.IsExpanded = openedHelp = false; // it did its job
+        }
         connectedCount = connected;
         HeroGlyph.Symbol = connected > 0 ? SymbolRegular.PhoneLaptop24 : SymbolRegular.Laptop24;
 
@@ -172,14 +225,14 @@ public partial class MainWindow : FluentWindow
 
     private void BuildPhones(IReadOnlyList<Phone> live)
     {
-        var remembered = app.Settings.Phones.Where(p => p.Allowed || p.Blocked).ToList();
+        var remembered = app.Settings.KnownPhones().Where(p => p.Allowed || p.Blocked).ToList();
         var known = remembered.Select(p => p.Id).ToHashSet();
         var ids = live.Where(p => p.Id != null).Select(p => p.Id!).ToHashSet();
         var rows = new List<Row>();
         foreach (var p in live)
         {
             var record = remembered.FirstOrDefault(r => r.Id == p.Id);
-            string status = p.Authed ? "Connected" : p.Pending ? "Waiting for you to allow it" : "Blocked";
+            string status = p.Authed ? $"Connected · {p.Via}" : p.Pending ? "Waiting for you to allow it" : "Blocked";
             rows.Add(new Row(p.Name, p.Device, status, p.Id, p.Authed, record?.Blocked == true, p.Id != null && known.Contains(p.Id)));
         }
         foreach (var r in remembered.Where(r => !ids.Contains(r.Id)))
@@ -262,7 +315,7 @@ public partial class MainWindow : FluentWindow
                     confirmTimer.Stop();
                     confirmingForget = null;
                     yes.IsEnabled = cancel.IsEnabled = false;
-                    await app.Ble.ForgetAsync(id);
+                    await app.Hub.ForgetAsync(id);
                     ShowNote(row.Blocked ? $"{name} is unblocked" : $"Forgot {name}",
                         row.Blocked ? "It can ask to connect again." : "If it tries to connect again, you'll be asked to allow it.", InfoBarSeverity.Informational);
                     Refresh();
@@ -307,8 +360,9 @@ public partial class MainWindow : FluentWindow
         AllowButton.IsEnabled = BlockButton.IsEnabled = false;
         try
         {
-            await app.Ble.DecideAsync(phone, allow);
-            if (allow) ShowNote($"{phone.Name} is connected", "It can now control your slides. Next time it connects by itself.", InfoBarSeverity.Success);
+            bool heard = await app.Hub.DecideAsync(phone, allow);
+            if (allow && !heard) ShowNote($"{phone.Name} is gone", "It left before it could connect. Tap this laptop on the phone again.", InfoBarSeverity.Warning);
+            else if (allow) ShowNote($"{phone.Name} is connected", "It can now control your slides. Next time it connects by itself.", InfoBarSeverity.Success);
             else ShowNote($"{phone.Name} is blocked", "It can't connect. To change your mind, choose Unblock under Phones.", InfoBarSeverity.Warning);
         }
         catch (Exception ex)
@@ -321,6 +375,66 @@ public partial class MainWindow : FluentWindow
             deciding = false;
             Refresh();
         }
+    }
+
+    // ---------------------------------------------------------------- getting connected
+
+    /** The newest phone app, straight from the release page (the QR code holds the same address). */
+    private const string PhoneAppLink = "https://github.com/Sayandeep1013/PuppeTier/releases/latest/download/PuppeTier-Android.apk";
+
+    private void CopyLink_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Windows.Clipboard.SetDataObject(PhoneAppLink, true);
+            ShowNote("Link copied", "Send it to your phone and open it there to download PuppeTier.", InfoBarSeverity.Success);
+            Scroller.ScrollToTop();
+        }
+        catch (Exception ex)
+        {
+            // Another app is holding the clipboard.
+            Log.Write("copy link failed: " + ex.Message);
+            ShowNote("Couldn't copy the link", "Try again, or type github.com/Sayandeep1013/PuppeTier on the phone.", InfoBarSeverity.Warning);
+        }
+    }
+
+    /** Opens the page of Windows Settings named in the button's Tag. */
+    private void WindowsSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not string page || !page.StartsWith("ms-settings:", StringComparison.Ordinal)) return;
+        try { Process.Start(new ProcessStartInfo(page) { UseShellExecute = true }); }
+        catch (Exception ex)
+        {
+            Log.Write("open Windows Settings failed: " + ex.Message);
+            ShowNote("Couldn't open Windows Settings", "Open Settings yourself and choose “Bluetooth & devices” or “Network & internet”.", InfoBarSeverity.Warning);
+            Scroller.ScrollToTop();
+        }
+    }
+
+    private void AddressBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter || !AddressButton.IsEnabled) return;
+        e.Handled = true;
+        Address_Click(sender, e);
+    }
+
+    private async void Address_Click(object sender, RoutedEventArgs e)
+    {
+        void Say(string text) { AddressResult.Text = text; AddressResult.Visibility = Visibility.Visible; }
+        AddressButton.IsEnabled = false;
+        Say("Calling the phone…");
+        try
+        {
+            string? problem = await app.Lan.DialAddressAsync(AddressBox.Text, text => Dispatcher.BeginInvoke(() => Say(text)));
+            // A phone that's new here now shows its Allow card at the top of the window.
+            Say(problem ?? "The phone answered.");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("connect by address failed: " + ex.Message);
+            Say("That didn't work. Try again.");
+        }
+        finally { AddressButton.IsEnabled = true; }
     }
 
     private void SetStartup(bool on)

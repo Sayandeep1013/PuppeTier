@@ -9,6 +9,10 @@ on:
     branches: [main]
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
+    # A test build that installs over a released version: e.g. 1.0.2 and 10002 over 1.0.1 (10001).
+    inputs:
+      version: { description: 'Version name (empty: 0.0.<run number>)', required: false }
+      code: { description: 'Version code (empty: the run number)', required: false }
 
 jobs:
   build:
@@ -42,6 +46,8 @@ jobs:
         working-directory: android
         env:
           PUPPETIER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PUPPETIER_VERSION: ${{ inputs.version }}
+          PUPPETIER_VERSION_CODE: ${{ inputs.code }}
         run: gradle :app:assembleGithubRelease :app:bundlePlayRelease --stacktrace
 
       - name: Name the files

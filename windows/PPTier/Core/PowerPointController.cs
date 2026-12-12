@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -17,6 +18,10 @@ public sealed class PptState
     public bool HasPresentation;
     public bool InShow;
     public bool Ended;
+    /** PowerPoint only: the file is open read-only ("Protected View"), where it can't be controlled. */
+    public bool ProtectedView;
+    /** It stopped answering, usually because it shows a pop-up. */
+    public bool Stuck;
     public string? Name;
     public string Key = "";
     public int Total;
@@ -27,6 +32,50 @@ public sealed class PptState
     public string Notes = "";
     /** Only filled when the deck changed since the caller's last known key. */
     public List<string>? Titles;
+    /** Which slides are hidden in the show; filled together with Titles. */
+    public List<bool>? Hidden;
+    /** The slide Next goes to, counted from 1; 0 when there is none, null when the program didn't say. */
+    public int? Next;
+}
+
+/** The slides program is there but won't talk right now, usually because it shows a pop-up. */
+internal sealed class BusyException : Exception;
+
+/** One STA thread with a queue: Office and LibreOffice want all their calls from the same thread. */
+internal sealed class JobQueue
+{
+    /** Different every time PuppeTier starts. */
+    private static readonly string ThisRun = Guid.NewGuid().ToString("N");
+    private static int shows;
+
+    /** Decks with unsaved changes, and online ones without a file time: their pictures are made again for each show. */
+    public static string Stamp => $"{ThisRun}-{shows}";
+    /** Keys name a folder and come back from the phone: only the kind KeyFor makes. */
+    public static bool IsKey(string key) => key.Length == 12 && key.All(char.IsAsciiHexDigitLower);
+    public static void NewShow() => Interlocked.Increment(ref shows);
+
+    private readonly BlockingCollection<Action>[] queues = { new(), new() };
+
+    public JobQueue(string name)
+    {
+        var t = new Thread(() =>
+        {
+            while (true)
+            {
+                // Takes from the first queue that has something, so presses never wait behind a row of slide pictures.
+                BlockingCollection<Action>.TakeFromAny(queues, out var job);
+                job?.Invoke();
+            }
+        })
+        {
+            IsBackground = true,
+            Name = name,
+        };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+    }
+
+    public void Add(Action job, bool canWait) => queues[canWait ? 1 : 0].Add(job);
 }
 
 /** A slideshow program the laptop app can drive directly: PowerPoint or LibreOffice Impress. */
@@ -34,10 +83,12 @@ public interface ISlidesApp
 {
     string AppName { get; }
     bool Installed { get; }
-    Task<T> Invoke<T>(Func<T> work);
+    /** Runs `work` on the app's own thread. Things that can wait (slide pictures) let presses go first. */
+    Task<T> Invoke<T>(Func<T> work, bool canWait = false);
     PptState ReadState(string knownKey);
     byte[]? Thumb(int index, string key);
-    string? Command(string cmd, int? slide);
+    /** `wanted` turns false when the phone has been told it didn't work: then it must not happen later. */
+    string? Command(string cmd, int? slide, Func<bool> wanted);
 }
 
 /**
@@ -47,36 +98,41 @@ public interface ISlidesApp
 public sealed class PowerPointController : ISlidesApp
 {
     public string AppName => "PowerPoint";
-    private readonly BlockingCollection<Action> queue = new();
+    private readonly JobQueue queue = new("PowerPoint");
     public bool Installed { get; }
 
     public PowerPointController()
     {
         Installed = CLSIDFromProgID("PowerPoint.Application", out _) == 0;
-        var t = new Thread(() => { foreach (var job in queue.GetConsumingEnumerable()) job(); })
-        {
-            IsBackground = true,
-            Name = "PowerPoint",
-        };
-        t.SetApartmentState(ApartmentState.STA);
-        t.Start();
     }
 
-    public Task<T> Invoke<T>(Func<T> work)
+    public Task<T> Invoke<T>(Func<T> work, bool canWait = false)
     {
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         queue.Add(() =>
         {
             try { tcs.SetResult(work()); }
             catch (Exception e) { tcs.SetException(e); }
-            finally
-            {
-                // Let go of PowerPoint's objects right away, so closing PowerPoint really closes it.
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-            }
-        });
+            finally { LetGo(); }
+        }, canWait);
         return tcs.Task;
+    }
+
+    private bool holding;       // PowerPoint's objects were used since the last tidy-up
+    private Thread? tidying;
+
+    /**
+     * Lets go of PowerPoint's objects right away, so closing PowerPoint really closes it. Never waits long:
+     * a LibreOffice that's stuck on a pop-up holds up every object in this app, and that isn't PowerPoint's problem.
+     */
+    private void LetGo()
+    {
+        if (!holding || tidying is { IsAlive: true }) return;
+        holding = false;
+        GC.Collect();
+        tidying = new Thread(GC.WaitForPendingFinalizers) { IsBackground = true, Name = "PowerPoint tidy-up" };
+        tidying.Start();
+        tidying.Join(500); // keeps answering PowerPoint while it waits
     }
 
     // ---------------------------------------------------------------- reading
@@ -84,16 +140,18 @@ public sealed class PowerPointController : ISlidesApp
     public PptState ReadState(string knownKey)
     {
         var s = new PptState { Installed = Installed };
-        dynamic? app = Active();
+        dynamic? app = Use();
         if (app == null) return s;
         s.Running = true;
         try
         {
+            // Files from email or the web open in Protected View first. They don't count as open presentations.
+            bool showing = (int)app.SlideShowWindows.Count > 0;
+            s.ProtectedView = !showing && (int)app.ProtectedViewWindows.Count > 0;
             if ((int)app.Presentations.Count == 0) return s;
-            s.HasPresentation = true;
             dynamic pres;
             dynamic? view = null;
-            if ((int)app.SlideShowWindows.Count > 0)
+            if (showing)
             {
                 dynamic win = app.SlideShowWindows.Item(1);
                 view = win.View;
@@ -102,12 +160,13 @@ public sealed class PowerPointController : ISlidesApp
             }
             else
             {
-                pres = app.ActivePresentation;
+                try { pres = app.ActivePresentation; }
+                catch (COMException e) when (s.ProtectedView && !IsBusy(e)) { return s; } // the protected file is the one in front
             }
-            string fullName = pres.FullName;
+            s.HasPresentation = true;
             s.Name = pres.Name;
             s.Total = pres.Slides.Count;
-            s.Key = KeyFor(fullName, s.Total);
+            s.Key = KeyFor(pres, s.Total);
 
             if (view != null)
             {
@@ -118,7 +177,7 @@ public sealed class PowerPointController : ISlidesApp
                 else
                 {
                     s.Slide = view.Slide.SlideIndex;
-                    s.ClickIndex = view.GetClickIndex();
+                    s.ClickIndex = Math.Max(0, (int)view.GetClickIndex()); // below 0: before the slide's automatic animations
                     s.ClickCount = view.GetClickCount();
                 }
             }
@@ -131,14 +190,32 @@ public sealed class PowerPointController : ISlidesApp
             if (s.Key != knownKey)
             {
                 s.Titles = new List<string>();
-                for (int i = 1; i <= s.Total; i++) s.Titles.Add(TitleOf(pres.Slides.Item(i), i));
+                s.Hidden = new List<bool>();
+                for (int i = 1; i <= s.Total; i++)
+                {
+                    dynamic one = pres.Slides.Item(i);
+                    s.Titles.Add(TitleOf(one, i));
+                    s.Hidden.Add(IsHidden(one));
+                }
             }
         }
+        catch (COMException e) when (IsBusy(e)) { throw new BusyException(); }
         catch
         {
-            // PowerPoint is busy (a dialog is open, or it's mid-edit). Report what we have.
+            // Something in the deck changed while we looked. Report what we have, but not half a list of titles.
+            s.Titles = null;
+            s.Hidden = null;
         }
         return s;
+    }
+
+    /** "Call was rejected by callee" and "the application is busy": a dialog is open, or someone is typing. */
+    private static bool IsBusy(COMException e) => (uint)e.HResult is 0x80010001 or 0x8001010A;
+
+    private static bool IsHidden(dynamic slide)
+    {
+        try { return (int)slide.SlideShowTransition.Hidden != 0; }
+        catch (COMException e) when (!IsBusy(e)) { return false; }
     }
 
     private static int EditingSlide(dynamic app)
@@ -196,10 +273,14 @@ public sealed class PowerPointController : ISlidesApp
         return s.Length > 80 ? s[..80] + "…" : s;
     }
 
-    private static string KeyFor(string fullName, int total)
+    private static string KeyFor(dynamic pres, int total)
     {
-        long stamp = 0;
-        try { if (File.Exists(fullName)) stamp = File.GetLastWriteTimeUtc(fullName).Ticks; } catch { }
+        string fullName = pres.FullName;
+        // "Presentation1" today isn't last week's "Presentation1", and edits show before they're saved.
+        string stamp = JobQueue.Stamp;
+        try { if (File.Exists(fullName) && (int)pres.Saved != 0) stamp = File.GetLastWriteTimeUtc(fullName).Ticks.ToString(); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
         var hash = MD5.HashData(Encoding.UTF8.GetBytes($"{fullName}|{total}|{stamp}"));
         return Convert.ToHexString(hash)[..12].ToLowerInvariant();
     }
@@ -208,17 +289,18 @@ public sealed class PowerPointController : ISlidesApp
 
     public byte[]? Thumb(int index, string key)
     {
+        if (!JobQueue.IsKey(key)) return null;
         var folder = Path.Combine(Path.GetTempPath(), "PuppeTier", "thumbs", key);
         var file = Path.Combine(folder, $"{index + 1}.jpg");
         if (File.Exists(file)) return File.ReadAllBytes(file);
-        dynamic? app = Active();
+        dynamic? app = Use();
         if (app == null) return null;
         try
         {
             if ((int)app.Presentations.Count == 0) return null;
             dynamic pres = (int)app.SlideShowWindows.Count > 0 ? app.SlideShowWindows.Item(1).Presentation : app.ActivePresentation;
             int total = pres.Slides.Count;
-            if (KeyFor((string)pres.FullName, total) != key || index < 0 || index >= total) return null;
+            if (KeyFor(pres, total) != key || index < 0 || index >= total) return null;
             double w = pres.PageSetup.SlideWidth, h = pres.PageSetup.SlideHeight;
             Directory.CreateDirectory(folder);
             pres.Slides.Item(index + 1).Export(file, "JPG", 320, (int)Math.Round(320 * h / w));
@@ -230,29 +312,29 @@ public sealed class PowerPointController : ISlidesApp
     // ---------------------------------------------------------------- commands
 
     /** Runs one presenter command. Returns null on success, or a short message for the phone. */
-    public string? Command(string cmd, int? slide)
+    public string? Command(string cmd, int? slide, Func<bool> wanted)
     {
-        dynamic? app = Active();
+        dynamic? app = Use();
         if (app == null) return "Open PowerPoint and your presentation on the laptop first.";
         try
         {
-            if ((int)app.Presentations.Count == 0) return "Open your presentation in PowerPoint first.";
+            if ((int)app.Presentations.Count == 0)
+                return (int)app.ProtectedViewWindows.Count > 0 ? "Click Enable Editing in PowerPoint on the laptop first." : "Open your presentation in PowerPoint first.";
             bool inShow = (int)app.SlideShowWindows.Count > 0;
             dynamic? view = inShow ? app.SlideShowWindows.Item(1).View : null;
+            if (!wanted()) return null;
 
             switch (cmd)
             {
                 case "start":
                     if (view != null) { view.GotoSlide(1); return null; }
-                    RunShow(app, 1);
-                    return null;
+                    return RunShow(app, 1);
                 case "startHere":
                     if (view != null) return null;
-                    RunShow(app, EditingSlide(app));
-                    return null;
+                    return RunShow(app, EditingSlide(app));
                 case "goto":
                     if (slide == null) return null;
-                    if (view == null) { RunShow(app, slide.Value + 1); return null; }
+                    if (view == null) return RunShow(app, slide.Value + 1);
                     view.GotoSlide(slide.Value + 1);
                     return null;
             }
@@ -266,7 +348,7 @@ public sealed class PowerPointController : ISlidesApp
                 case "stop": view.Exit(); break;
                 case "blank":
                     int state = view.State;
-                    view.State = state == 3 ? 1 : 3;
+                    view.State = state is 3 or 4 ? 1 : 3; // 3 black, 4 white, 1 running
                     break;
             }
             return null;
@@ -277,25 +359,53 @@ public sealed class PowerPointController : ISlidesApp
         }
     }
 
-    private static void RunShow(dynamic app, int fromSlide)
+    /**
+     * Starts the whole show, then goes to `fromSlide`. (A show limited to "from slide 5" couldn't go back to slide 4.)
+     * The deck's own slide show settings are put back, so F5 on the laptop and "Save changes?" behave as before.
+     */
+    private static string? RunShow(dynamic app, int fromSlide)
     {
         dynamic pres = app.ActivePresentation;
         dynamic settings = pres.SlideShowSettings;
         int total = pres.Slides.Count;
-        if (fromSlide <= 1)
+        int range = settings.RangeType;
+        int saved = (int)pres.Saved;
+        // "Show slides 2 to 5" or a custom show, set in PowerPoint: Start respects it. A range up to the last slide is
+        // what PuppeTier 1.0 left behind after "From slide N", so that one doesn't count.
+        bool own = fromSlide <= 1 && (range == 3 || (range == 2 && (int)settings.EndingSlide < total));
+        bool change = range != 1 && !own;
+        dynamic window;
+        try
         {
-            settings.RangeType = 1; // ppShowAll
+            if (change) settings.RangeType = 1; // ppShowAll
+            window = settings.Run();
         }
-        else
+        finally
         {
-            settings.RangeType = 2; // ppShowSlideRange
-            settings.StartingSlide = Math.Clamp(fromSlide, 1, total);
-            settings.EndingSlide = total;
+            try
+            {
+                if (change) settings.RangeType = range;
+                pres.Saved = saved;
+            }
+            catch { }
         }
-        settings.Run();
+        if (fromSlide <= 1) return null;
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            try { window.View.GotoSlide(Math.Clamp(fromSlide, 1, total)); return null; }
+            catch (COMException) { Thread.Sleep(100); } // the show is still opening
+        }
+        return $"The slideshow started on slide 1. Tap slide {fromSlide} again to go there.";
     }
 
     // ---------------------------------------------------------------- COM plumbing
+
+    private object? Use()
+    {
+        var app = Active();
+        if (app != null) holding = true;
+        return app;
+    }
 
     private static object? Active()
     {

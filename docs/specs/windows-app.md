@@ -1,5 +1,7 @@
 # PPTier for Windows + phone link (spec)
 
+> The first design, from before the rename to PuppeTier. The network link (Wi-Fi, hotspot, USB) came later: see [wifi-link.md](wifi-link.md).
+
 Requested 2026-12-07: "make a windows exe too, connect both apps together, more granular control".
 
 ## How the two apps connect
