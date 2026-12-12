@@ -7,6 +7,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -54,7 +55,7 @@ public sealed class ImpressController : ISlidesApp
         object? doc;
         try { doc = Document(); }
         catch { manager = null; return s; }
-        if (doc == null) { s.Running = LibreOfficeRunning(); return s; }
+        if (doc == null) { s.Running = SlidesWindow() != IntPtr.Zero; return s; }
         s.Running = true;
         try
         {
@@ -117,6 +118,7 @@ public sealed class ImpressController : ISlidesApp
     private object? Document()
     {
         if (!Installed || !LibreOfficeRunning()) { manager = null; return null; }
+        if (manager == null && !ReadyToAnswer()) return null;
         manager ??= Activator.CreateInstance(Type.GetTypeFromProgID("com.sun.star.ServiceManager")!);
         object desktop = Call(manager!, "createInstance", "com.sun.star.frame.Desktop")!;
         object? current = Call(desktop, "getCurrentComponent");
@@ -156,6 +158,48 @@ public sealed class ImpressController : ISlidesApp
         }
         return false;
     }
+
+    private IntPtr readyWindow;
+    private DateTime readySince;
+
+    /**
+     * Asked too early, Windows starts a second, invisible LibreOffice that stays in memory: while it's starting, closing,
+     * or showing "Document Recovery". Its window opens just before it can answer, so that window has to have been there,
+     * and not busy, for two seconds.
+     */
+    private bool ReadyToAnswer()
+    {
+        var window = SlidesWindow();
+        if (window == IntPtr.Zero || SendMessageTimeout(window, 0, IntPtr.Zero, IntPtr.Zero, 2, 300, out _) == IntPtr.Zero)
+        {
+            readyWindow = IntPtr.Zero;
+            return false;
+        }
+        if (window != readyWindow) (readyWindow, readySince) = (window, DateTime.UtcNow);
+        return DateTime.UtcNow - readySince >= TimeSpan.FromSeconds(2);
+    }
+
+    /** An open Impress window ("Talk.pptx — LibreOffice Impress"), or zero. Pop-ups and the start-up picture don't count. */
+    private static IntPtr SlidesWindow()
+    {
+        var found = IntPtr.Zero;
+        var text = new StringBuilder(512);
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h) || GetClassName(h, text, text.Capacity) == 0 || text.ToString() != "SALFRAME") return true;
+            if (GetWindowText(h, text, text.Capacity) == 0 || !text.ToString().Contains("Impress", StringComparison.OrdinalIgnoreCase)) return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    private delegate bool WindowSeen(IntPtr window, IntPtr extra);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowSeen seen, IntPtr extra);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int max);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeout(IntPtr window, uint msg, IntPtr a, IntPtr b, uint flags, uint ms, out IntPtr result);
 
     private static int EditingSlide(object doc)
     {

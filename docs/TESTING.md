@@ -27,7 +27,7 @@ Write down your **phone model and Android version** (*Settings → About phone*)
 <details>
 <summary><b>Which devices help us most?</b></summary>
 
-So far PuppeTier has been tried by hand on one phone (Nothing, Android 17) and one laptop (Windows 11, LibreOffice), plus simulated phones and online test PCs. **Real PowerPoint, hotspots and USB cables haven't been tried by hand yet.** Got one of these? Please tell us first how it went there:
+So far PuppeTier has been tried by hand on one phone (Nothing, Android 17) and one laptop (Windows 11, LibreOffice), plus simulated phones and online test PCs. **Real PowerPoint, hotspots and the Bluetooth keyboard way haven't been tried by hand yet.** Got one of these? Please tell us first how it went there:
 
 | Device | Why |
 |---|---|
@@ -127,7 +127,7 @@ Open **PuppeTier-test-deck.pptx** on the laptop. **Don't** start the slideshow: 
 | C10 | Jump to slide 7 the same way. Tap the **eye** button, then tap it again. | The big screen goes black, then comes back. |
 | C11 | Scroll to the notes on slide 7 and tap them. Tap again. | The whole long note is readable. It hides, then comes back. |
 | C12 | Go to slide 8 and press **NEXT** twice. | Two lines appear, one at a time. The show doesn't end yet. |
-| C13 | Press **NEXT**, then **NEXT** again. | First the phone says *Nothing: the slideshow has ended*. Then the show closes. |
+| C13 | Press **NEXT**, then **NEXT** again. | First the phone says *The slideshow has ended*. Then the show closes. |
 | C14 | Start again and go a few slides on. **⋮ → Back to the first slide**. | It asks first, then goes to slide 1. |
 | C15 | **⋮ → End the slideshow**. | It asks first, then the show ends. |
 | C16 | Start again and turn the phone sideways (with auto-rotate on). | Two columns. Nothing overlaps or is cut off. |
@@ -145,7 +145,7 @@ Do as many as you can. Each network way needs **PuppeTier 1.1.0 or newer on both
 | W1 | **The same Wi-Fi** | Put phone and laptop on the same home Wi-Fi. Tap the laptop's name on the phone. | It appears within about 5 seconds. Same 4 digits on both. After **Allow**, the remote opens with a Wi-Fi sign next to the name. |
 | W2 | | Close PuppeTier on the phone and open it again. | It reconnects by itself, without asking. |
 | W3 | **The phone's hotspot** | Turn on the hotspot on the phone. Join it on the laptop like any Wi-Fi. | The laptop appears on the phone and connects. *The laptop can't see the hotspot?* Set it to 2.4 GHz and tell us. |
-| W4 | **USB cable** | Plug the phone into the laptop. Turn on **USB tethering** in the phone's hotspot settings. Turn Wi-Fi off on the laptop. | The laptop says *Ready on USB cable* and connects. Turn tethering off afterwards. |
+| W4 | **USB cable** | Plug the phone into the laptop. Turn on **USB tethering** in the phone's hotspot settings. Turn Wi-Fi off on the laptop. | The laptop says *Ready on … USB cable* and connects. The phone still shows a Wi-Fi sign: that's normal. Turn tethering off afterwards. |
 | W5 | **The laptop's hotspot** | Windows **Settings → Network & internet → Mobile hotspot**. Join it on the phone. | The laptop appears on the phone and connects. |
 | W6 | **By address** | On the laptop open **Phone not showing up? Connect by address**. Type the address from the bottom of the phone's Wi-Fi screen. | The phone asks *… wants to connect*. Tap **Connect**. |
 | W7 | **Guest, hotel, office or school Wi-Fi** | Only if you're near one: try W1 there. | It may not connect, because these often keep devices apart. The phone should say what to do instead. |

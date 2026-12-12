@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Back from Android's "install unknown apps" setting or the install dialog: the updater carries on.
         vm.updater.onResume(this)
+        // PuppeTier can stay open in the background for days, so look for a new version here too (every few hours at most).
+        vm.updater.checkQuietly()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
