@@ -6,7 +6,7 @@ APP = 'com.puppetier.app'
 APK, OUT = sys.argv[1], 'shots'
 LINK = os.path.join(os.path.dirname(__file__), '..', '..', 'tools', 'link-test')
 os.makedirs(OUT, exist_ok=True)
-results, count = [], 0
+results, count, unread = [], 0, 0
 
 
 def adb(*a, check=False, timeout=90):
@@ -27,11 +27,15 @@ def shot(name):
 
 def screen():
     """[(text, (x1, y1, x2, y2))] of everything on screen."""
+    global unread
     for _ in range(4):
         said = sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml 2>&1')
         x = sh('cat /sdcard/ui.xml')
         if '<node' in x: break
         print('couldn\'t read the screen:', said.strip()[:200], flush=True)
+        unread += 1
+        if unread == 2: print('what keeps changing:', sh('timeout 6 uiautomator events 2>&1 | head -12'), flush=True)
+        if unread == 12: shot('unreadable'); print('GIVING UP: this emulator never says what is on the screen'); print('crashes:', crashes()); sys.exit(1)
         time.sleep(1)
     out = []
     for m in re.finditer(r'<node [^>]*>', x):
