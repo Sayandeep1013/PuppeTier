@@ -28,6 +28,8 @@ public partial class MainWindow : FluentWindow
     private Phone? asking;
     private int connectedCount;
     private bool deciding;
+    private bool settling;
+    private readonly DispatcherTimer settleTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private string phonesSignature = "";
     private string? confirmingForget;
     private readonly DispatcherTimer confirmTimer = new() { Interval = TimeSpan.FromSeconds(8) };
@@ -69,6 +71,7 @@ public partial class MainWindow : FluentWindow
         LanToggle.Unchecked += (_, _) => app.Lan.SetEnabled(false);
 
         confirmTimer.Tick += (_, _) => { confirmTimer.Stop(); confirmingForget = null; phonesSignature = ""; Refresh(); };
+        settleTimer.Tick += (_, _) => { settleTimer.Stop(); settling = false; Refresh(); };
         noteTimer.Tick += (_, _) => { noteTimer.Stop(); NoteBar.IsOpen = false; };
 
         app.Ble.Changed += () => Dispatcher.BeginInvoke(Refresh);
@@ -137,18 +140,30 @@ public partial class MainWindow : FluentWindow
         ShowRings(reachable);
 
         var phones = app.Hub.Phones;
-        asking = phones.FirstOrDefault(p => p.Pending);
+        var before = asking;
+        // The question on screen stays until it's answered or its phone is gone, even when another phone asks.
+        asking = phones.FirstOrDefault(p => p.Pending && p == before) ?? phones.FirstOrDefault(p => p.Pending);
         if (asking != null)
         {
+            if (before != null && before != asking)
+            {
+                // A different phone than a moment ago: don't let a click meant for the other one through.
+                settling = true;
+                settleTimer.Stop();
+                settleTimer.Start();
+            }
             ApprovalTitle.Text = $"{asking.Name} wants to control your slides";
             string device = string.IsNullOrWhiteSpace(asking.Device) ? "A phone" : asking.Device;
             bool wifi = asking.Code != null;
             ApprovalCode.Text = $"Check that both screens show {asking.Code}";
             ApprovalCode.Visibility = wifi ? Visibility.Visible : Visibility.Collapsed;
-            string known = wifi && asking.Id != null && app.Settings.Phone(asking.Id)?.Allowed == true
-                ? " You already allowed it over Bluetooth; Wi-Fi asks once too." : "";
+            var record = asking.Id == null ? null : app.Settings.Phone(asking.Id);
+            string known = record?.Allowed != true ? ""
+                : wifi && record.LanKey != null ? " A phone by this name was allowed before, but this one couldn't prove it's the same. Only allow it if the code matches."
+                : wifi ? " You already allowed it over Bluetooth; Wi-Fi asks once too."
+                : " You already allowed it over Wi-Fi; Bluetooth asks once too.";
             ApprovalBody.Text = $"{device} {(wifi ? "on the same network" : "nearby")}. Allow it if it's yours: it will be able to move your slides and see your notes.{known}";
-            AllowButton.IsEnabled = BlockButton.IsEnabled = !deciding;
+            AllowButton.IsEnabled = BlockButton.IsEnabled = !deciding && !settling;
             if (ApprovalCard.Visibility != Visibility.Visible)
             {
                 ApprovalCard.Visibility = Visibility.Visible;
@@ -322,8 +337,9 @@ public partial class MainWindow : FluentWindow
         AllowButton.IsEnabled = BlockButton.IsEnabled = false;
         try
         {
-            await app.Hub.DecideAsync(phone, allow);
-            if (allow) ShowNote($"{phone.Name} is connected", "It can now control your slides. Next time it connects by itself.", InfoBarSeverity.Success);
+            bool heard = await app.Hub.DecideAsync(phone, allow);
+            if (allow && !heard) ShowNote($"{phone.Name} is gone", "It left before it could connect. Tap this laptop on the phone again.", InfoBarSeverity.Warning);
+            else if (allow) ShowNote($"{phone.Name} is connected", "It can now control your slides. Next time it connects by itself.", InfoBarSeverity.Success);
             else ShowNote($"{phone.Name} is blocked", "It can't connect. To change your mind, choose Unblock under Phones.", InfoBarSeverity.Warning);
         }
         catch (Exception ex)

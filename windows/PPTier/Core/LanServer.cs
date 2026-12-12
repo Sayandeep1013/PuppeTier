@@ -197,10 +197,13 @@ public sealed class LanServer
     private static (string, bool) Describe(NetworkInterface nic, byte[] address)
     {
         bool Has(string word) => nic.Description.Contains(word, StringComparison.OrdinalIgnoreCase);
-        if (Has("Wi-Fi Direct") || (address[0] == 192 && address[1] == 168 && address[2] == 137)) return ("this laptop's hotspot", true);
+        if (Has("Wi-Fi Direct") || (address[0] == 192 && address[1] == 168 && address[2] == 137 && address[3] == 1)) return ("this laptop's hotspot", true);
         if (Has("NDIS") && Has("Remote") || Has("UsbNcm") || Has("USB NCM") || Has("Android")) return ("USB cable", true);
         if (Has("Bluetooth")) return ("Bluetooth tethering", true);
-        if (Has("Hyper-V") || Has("Virtual") || Has("VMware") || Has("TAP-") || Has("WireGuard") || Has("Wintun") || Has("VPN")) return (nic.Name, false);
+        if (Has("TAP-") || Has("WireGuard") || Has("Wintun") || Has("VPN")) return (nic.Name, false);
+        if (Has("Hyper-V") || Has("Virtual") || Has("VMware"))
+            // With Hyper-V's "external" switch the real network hides behind a virtual adapter: that one has a router.
+            return (nic.Name, nic.GetIPProperties().GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)));
         return nic.NetworkInterfaceType switch
         {
             NetworkInterfaceType.Wireless80211 => ("Wi-Fi", true),
@@ -269,13 +272,16 @@ public sealed class LanServer
 
         lock (gate)
         {
-            if (dials >= MaxDials || linkCount >= MaxLinks || handled.Contains(n)) return;
+            if (dials >= MaxDials || handled.Contains(n) || !HasRoom()) return;
             handled.Enqueue(n);
             if (handled.Count > 64) handled.Dequeue();
             dials++;
         }
         _ = AnswerAsync(net, new IPEndPoint(phone.Address, port), n);
     }
+
+    /** Strangers waiting for an answer never keep the presenter's own phone out. */
+    private bool HasRoom() => linkCount < MaxLinks || hub.DropStranger("Wi-Fi");
 
     private async Task AnswerAsync(Net net, IPEndPoint phone, string n)
     {
@@ -323,7 +329,7 @@ public sealed class LanServer
         if (address == null) return "That doesn't look like a phone's address. It's four numbers with dots, like 192.168.1.23.";
         lock (gate)
         {
-            if (dials >= MaxDials || linkCount >= MaxLinks) return "Too many phones at once. Try again in a moment.";
+            if (dials >= MaxDials || !HasRoom()) return "Too many phones at once. Try again in a moment.";
             dials++;
         }
         Socket socket;
@@ -416,7 +422,7 @@ public sealed class LanServer
                 if (phone.Id == null)
                 {
                     await hub.HandleAsync(phone, message);
-                    if (phone.Id != null) answered?.TrySetResult(null);
+                    if (phone.Id != null) answered?.TrySetResult(phone.Authed || phone.Pending ? null : "That phone is blocked. Choose Unblock under Phones first.");
                 }
                 else _ = hub.HandleAsync(phone, message); // a slow slide picture mustn't hold up NEXT
             }

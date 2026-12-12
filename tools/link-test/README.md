@@ -64,6 +64,7 @@ Each button pressed on the phone is printed with the time. Nothing on the comput
 | `--note "text"` | Adds the extra hint line |
 | `--drop-after 20` | Breaks every link after 20 s, to see the phone reconnect (use `--state`) |
 | `--no-ping` | Goes quiet while staying connected. The phone must notice |
+| `--loopback` | Announces to this computer only: for an Android emulator whose port 41235 is forwarded here |
 | `--dial 192.168.0.102` | Connects to the phone by address. `--no-announce` hides the laptop |
 | `--wrong-commit` `--bad-proof` `--no-proof` `--tamper-frame` `--huge-frame` | An impostor or broken laptop. The phone must hang up |
 | `--color` `--pc` `--phone-port` `--seconds` `--verbose` | Colour · computer name · port to announce to · stop by itself · also show pings |

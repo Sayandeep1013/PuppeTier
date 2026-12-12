@@ -61,7 +61,9 @@ From here every frame body is `AES-256-GCM(key, nonce, plaintext)` = ciphertext 
 Plaintext = `[kind u8]` + payload. Kind 1 = JSON, kind 2 = picture, with the same payloads as Bluetooth (docs/specs/windows-app.md). Messages aren't split.
 
 ### 5. Trust
-- The phone's first encrypted message is the usual `hello`. If it holds a key for this laptop id it adds `"proof":base64(HMAC-SHA256(linkKey, utf8("phone") || T))`.
+- The phone's first encrypted message is the usual `hello`, but with a disguised `id`: the first 32 hex characters of `SHA-256(utf8("puppetier-phone|" + installId + "|" + laptopId))`. The laptop hasn't proved anything yet, and the real id is what lets a phone in over Bluetooth. The laptop recognises both as one phone.
+- Being allowed over Wi-Fi doesn't count over Bluetooth, and the other way round: each asks once.
+- If the phone holds a key for this laptop id it adds `"proof":base64(HMAC-SHA256(linkKey, utf8("phone") || T))`.
 - **Proof valid, phone allowed, not blocked:** `auth ok` with `"proof":base64(HMAC-SHA256(linkKey, utf8("laptop") || T))`.
 - **Blocked phone:** `auth denied`.
 - **Anything else** (first time over Wi-Fi, forgotten, wrong proof): `auth pending`. The laptop asks Allow/Block and shows the code. The phone shows the same code.

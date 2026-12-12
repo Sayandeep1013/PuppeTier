@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using PPTier.Core;
 using Forms = System.Windows.Forms;
 
@@ -27,6 +28,8 @@ public partial class App : System.Windows.Application
     private MainWindow? window;
     private bool quitting;
     private bool askLater; // a phone asked during a show: bring the question up when the show ends
+    private DispatcherTimer? askTimer;
+    private DateTime askedOverShow;
     public bool Quitting => quitting;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -76,7 +79,7 @@ public partial class App : System.Windows.Application
         tray.BalloonTipClicked += (_, _) => ShowWindow();
 
         Hub.ApprovalNeeded += phone => Dispatcher.BeginInvoke(() => AskAbout(phone));
-        Hub.Changed += () => Dispatcher.BeginInvoke(UpdateTray);
+        Hub.Changed += () => Dispatcher.BeginInvoke(() => { UpdateTray(); Screens.KeepAwake(Hub.Phones.Any(p => p.Authed)); });
         Presenter.Changed += _ => Dispatcher.BeginInvoke(AskNow);
         Updater.Changed += () => Dispatcher.BeginInvoke(UpdateTray);
 
@@ -103,12 +106,18 @@ public partial class App : System.Windows.Application
     private void AskAbout(Phone phone)
     {
         if (quitting) return;
-        if (Presenter.InShow && Hub.Phones.Any(p => p.Authed))
+        bool steered = Hub.Phones.Any(p => p.Authed), showing = Presenter.InShow || Screens.FullScreen;
+        // Without a connected phone this may well be the presenter's own, so the window does come up then,
+        // but a stranger who keeps asking can't make it jump up again and again.
+        if (showing && (steered || DateTime.UtcNow - askedOverShow < TimeSpan.FromMinutes(2)))
         {
             askLater = true;
+            askTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => AskNow(), Dispatcher);
+            askTimer.Start();
             UpdateTray();
             return;
         }
+        if (showing) askedOverShow = DateTime.UtcNow;
         ShowWindow();
         tray?.ShowBalloonTip(5000, "PuppeTier", $"{phone.Name} wants to control your slides.", Forms.ToolTipIcon.Info);
     }
@@ -116,8 +125,9 @@ public partial class App : System.Windows.Application
     /** The show is over: bring up the question that waited, if that phone is still there. */
     private void AskNow()
     {
-        if (!askLater || Presenter.InShow) return;
+        if (!askLater || Presenter.InShow || Screens.FullScreen) return;
         askLater = false;
+        askTimer?.Stop();
         if (Hub.Phones.FirstOrDefault(p => p.Pending) is { } phone) AskAbout(phone);
     }
 

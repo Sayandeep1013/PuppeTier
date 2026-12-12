@@ -274,7 +274,7 @@
                     <ui:CardExpander.Header>
                         <StackPanel>
                             <ui:TextBlock Text="Phone not showing up? Connect by address" Style="{StaticResource RowTitle}" />
-                            <ui:TextBlock Text="For networks that keep devices from finding each other." Style="{StaticResource RowCaption}" />
+                            <ui:TextBlock Text="When the phone doesn't see this laptop. If this doesn't work either, the Wi-Fi keeps devices apart: use the phone's hotspot or a USB cable." Style="{StaticResource RowCaption}" />
                         </StackPanel>
                     </ui:CardExpander.Header>
                     <StackPanel>

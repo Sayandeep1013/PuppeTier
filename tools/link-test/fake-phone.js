@@ -86,7 +86,9 @@ async function runPhone(o = {}) {
       s.gone.resolve(why);
     };
     s.channel.start((m, pic) => (pic ? onPicture(s, pic) : onMessage(s, m)));
-    const hello = { t: 'hello', id: state.id, name: state.name, device: 'Pretend Phone' };
+    // Its real id is only for Bluetooth: here every laptop gets its own disguised one.
+    const id = crypto.createHash('sha256').update(`puppetier-phone|${state.id}|${hs.laptop.id}`).digest('hex').slice(0, 32);
+    const hello = { t: 'hello', id, name: state.name, device: 'Pretend Phone' };
     if (s.key || o['bad-proof']) {
       const p = P.proof(s.key || Buffer.alloc(32), 'phone', s.T);
       if (o['bad-proof']) p[0] ^= 1;

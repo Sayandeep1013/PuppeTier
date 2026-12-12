@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -141,17 +142,19 @@ public sealed class PhoneHub
 
     private async Task HelloAsync(Phone phone, JsonElement msg)
     {
-        var id = Str(msg, "id");
-        if (string.IsNullOrWhiteSpace(id)) return;
+        var given = Str(msg, "id");
+        if (string.IsNullOrWhiteSpace(given) || given.Length > 64) return;
+        var id = Identify(phone, given);
         phone.Id = id;
-        phone.Name = Str(msg, "name") ?? "A phone";
-        phone.Device = Str(msg, "device") ?? "";
+        phone.Name = Tidy(Str(msg, "name")) is { Length: > 0 } name ? name : "A phone";
+        phone.Device = Tidy(Str(msg, "device"));
         phone.SentSlidesKey = null; // a phone that says hello starts empty: send it the slide list again
 
         var record = settings.Phone(id);
         // Anyone on a shared network can claim a phone's id, so over Wi-Fi the phone has to prove it holds the link key.
         byte[]? linkKey = phone.Transcript == null ? null : LanCrypto.Decode(record?.LanKey);
-        bool trusted = phone.Transcript == null || LanCrypto.ProofMatches(linkKey, "phone", phone.Transcript, Str(msg, "proof"));
+        // Bluetooth has no such proof, so there only phones allowed over Bluetooth itself get in.
+        bool trusted = phone.Transcript == null ? record?.Bluetooth != false : LanCrypto.ProofMatches(linkKey, "phone", phone.Transcript, Str(msg, "proof"));
 
         if (record?.Blocked == true)
         {
@@ -167,6 +170,7 @@ public sealed class PhoneHub
             Replace(phone);
             string? proof = phone.Transcript == null || linkKey == null ? null : LanCrypto.Proof(linkKey, "laptop", phone.Transcript);
             await SendAuthAsync(phone, "ok", proof: proof);
+            phone.SentSlidesKey = null; // an update that slipped out before "ok" was ignored by the phone
             if (presenter.Current != null) await SendViewAsync(phone, presenter.Current);
         }
         else
@@ -185,13 +189,42 @@ public sealed class PhoneHub
         Changed?.Invoke();
     }
 
+    /** The same phone has one id here, though over Wi-Fi it only says a disguised one (see Settings.NetworkIdOf). */
+    private string Identify(Phone phone, string given)
+    {
+        if (phone.Transcript != null)
+            return settings.KnownPhones().Select(r => r.Id).Concat(phones.Values.Where(p => p != phone && p.Id != null).Select(p => p.Id!))
+                .FirstOrDefault(id => id == given || settings.NetworkIdOf(id) == given) ?? given;
+        var disguised = settings.NetworkIdOf(given);
+        settings.Rename(disguised, given);
+        foreach (var p in phones.Values.Where(p => p.Id == disguised)) p.Id = given;
+        return given;
+    }
+
+    /** Names come from strangers too: one short line, so nobody writes their own sentences into the question. */
+    private static string Tidy(string? text)
+    {
+        var s = new string((text ?? "").Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) is not (UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)).Take(40).ToArray()).Trim();
+        return s.Length > 0 && char.IsHighSurrogate(s[^1]) ? s[..^1] : s;
+    }
+
+    /** Makes room on the network link: the one that's been here longest without being allowed has to go. */
+    public bool DropStranger(string via)
+    {
+        var stranger = phones.Values.Where(p => p.Via == via && !p.Authed).OrderBy(p => p.Since).FirstOrDefault();
+        if (stranger == null) return false;
+        Remove(stranger);
+        stranger.Close();
+        return true;
+    }
+
     private async Task CommandAsync(Phone phone, JsonElement msg)
     {
         int rid = Int(msg, "rid") ?? 0;
         if (!phone.Authed) { await SendJsonAsync(phone, new { t = "res", rid, error = "Click Allow on the laptop first." }); return; }
         string? error;
         try { error = await presenter.Run(Str(msg, "cmd") ?? "", Int(msg, "slide"), Str(msg, "source")); }
-        catch (Exception e) { error = "That didn't work: " + e.Message; }
+        catch (Exception e) { Log.Write("command failed: " + e); error = "That didn't work. Check the laptop's screen and try again."; }
         await SendJsonAsync(phone, new { t = "res", rid, error });
     }
 
@@ -218,11 +251,13 @@ public sealed class PhoneHub
 
     // ---------------------------------------------------------------- the presenter decides
 
-    /** The presenter clicked Allow or Block for a new phone. */
-    public async Task DecideAsync(Phone phone, bool allow)
+    /** The presenter clicked Allow or Block for a new phone. False when the phone was gone before it heard the answer. */
+    public async Task<bool> DecideAsync(Phone phone, bool allow)
     {
-        if (phone.Id == null) return;
+        if (phone.Id == null) return false;
         var record = settings.Remember(phone.Id, phone.Name, phone.Device);
+        bool before = record.Allowed;
+        record.Bluetooth = !allow ? null : phone.Transcript == null ? true : record.Bluetooth ?? before;
         record.Allowed = allow;
         record.Blocked = !allow;
         string? key = null;
@@ -242,8 +277,17 @@ public sealed class PhoneHub
                 await SendAuthAsync(other, "denied");
             }
         Changed?.Invoke();
-        await SendAuthAsync(phone, allow ? "ok" : "denied", key: key);
-        if (allow && presenter.Current != null) await SendViewAsync(phone, presenter.Current);
+        bool heard = await SendAuthAsync(phone, allow ? "ok" : "denied", key: key);
+        if (!heard && key != null)
+        {
+            // It never got its key, so it couldn't prove itself next time: as if it hadn't been answered.
+            record.LanKey = null;
+            record.Allowed = before;
+            settings.Save();
+        }
+        phone.SentSlidesKey = null;
+        if (allow && heard && presenter.Current != null) await SendViewAsync(phone, presenter.Current);
+        return heard;
     }
 
     /** Forget a phone: it will have to be allowed again, over Bluetooth and over Wi-Fi. */

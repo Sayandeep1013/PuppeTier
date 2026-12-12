@@ -259,7 +259,7 @@ module.exports = { startLaptop };
 if (require.main === module) {
   const o = P.args(process.argv.slice(2), {
     name: null, color: null, pc: null, state: null, 'allow-after': null, block: true, 'never-allow': true, keys: true, note: null, 'drop-after': null, dial: null, 'phone-port': null,
-    'wrong-commit': true, 'bad-proof': true, 'no-proof': true, 'tamper-frame': true, 'huge-frame': true, 'no-ping': true, 'no-announce': true, seconds: null, verbose: true,
+    'wrong-commit': true, 'bad-proof': true, 'no-proof': true, 'tamper-frame': true, 'huge-frame': true, 'no-ping': true, 'no-announce': true, loopback: true, seconds: null, verbose: true,
   });
   const laptop = startLaptop(o);
   console.log(`Pretend laptop "${laptop.me.name}" (id ${laptop.me.id}). Ctrl+C to stop.`);

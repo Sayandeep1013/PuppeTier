@@ -63,17 +63,18 @@ public sealed class ImpressController : ISlidesApp
             s.Total = (int)Call(pages, "getCount")!;
             string url = (string?)Call(doc, "getURL") ?? "";
             s.Name = NameOf(doc, url);
-            s.Key = KeyFor(url, s.Total);
+            s.Key = KeyFor(doc, url, s.Total);
 
             object? ctrl = Controller(doc);
             if (ctrl != null)
             {
                 s.InShow = true;
                 int index = (int)Call(ctrl, "getCurrentSlideIndex")!;
-                if (index != s.Total - 1) pastEnd = false;
+                if (pastEnd && index >= 0 && !(bool)Call(ctrl, "isPaused")!) pastEnd = false; // someone went back on the laptop
                 s.Ended = pastEnd || index < 0 || index >= s.Total;
                 s.Slide = s.Ended ? s.Total : index + 1;
                 s.Blank = !s.Ended && (bool)Call(ctrl, "isPaused")!; // the "click to exit" screen also counts as paused
+                if (!s.Ended) s.Next = NextIndex(ctrl) + 1;
             }
             else
             {
@@ -85,15 +86,32 @@ public sealed class ImpressController : ISlidesApp
             if (s.Key != knownKey)
             {
                 s.Titles = new List<string>();
-                for (int i = 0; i < s.Total; i++) s.Titles.Add(TitleOf(Call(pages, "getByIndex", i)!, i + 1));
+                s.Hidden = new List<bool>();
+                for (int i = 0; i < s.Total; i++)
+                {
+                    object page = Call(pages, "getByIndex", i)!;
+                    s.Titles.Add(TitleOf(page, i + 1));
+                    s.Hidden.Add(IsHidden(page));
+                }
             }
         }
         catch
         {
-            // Impress is busy (a dialog is open, or it's loading). Report what we have.
+            // Impress is busy (a dialog is open, or it's loading). Report what we have, but not half a list of titles.
+            s.Titles = null;
+            s.Hidden = null;
         }
         return s;
     }
+
+    private static bool IsHidden(object page)
+    {
+        try { return Call(page, "getPropertyValue", "Visible") is false; }
+        catch { return false; }
+    }
+
+    /** The slide after this one in the show, from 0 (hidden ones are skipped); -1 when this is the last. */
+    private static int NextIndex(object ctrl) => Convert.ToInt32(Call(ctrl, "getNextSlideIndex"));
 
     /** The open Impress presentation: the one in front if there is one, else the first. */
     private object? Document()
@@ -207,12 +225,12 @@ public sealed class ImpressController : ISlidesApp
         return s.Length > 80 ? s[..80] + "…" : s;
     }
 
-    private static string KeyFor(string url, int total)
+    private static string KeyFor(object doc, string url, int total)
     {
-        string stamp = JobQueue.ThisRun; // an unsaved deck: see PowerPointController.KeyFor
+        string stamp = JobQueue.Stamp; // an unsaved deck, or unsaved changes: see PowerPointController.KeyFor
         try
         {
-            if (!string.IsNullOrEmpty(url))
+            if (!string.IsNullOrEmpty(url) && Call(doc, "isModified") is not true)
             {
                 var path = new Uri(url).LocalPath;
                 if (File.Exists(path)) stamp = File.GetLastWriteTimeUtc(path).Ticks.ToString();
@@ -227,6 +245,7 @@ public sealed class ImpressController : ISlidesApp
 
     public byte[]? Thumb(int index, string key)
     {
+        if (!JobQueue.IsKey(key)) return null;
         var folder = Path.Combine(Path.GetTempPath(), "PuppeTier", "thumbs", key);
         var file = Path.Combine(folder, $"{index + 1}.jpg");
         if (File.Exists(file)) return File.ReadAllBytes(file);
@@ -236,7 +255,7 @@ public sealed class ImpressController : ISlidesApp
             if (doc == null) return null;
             object pages = Call(doc, "getDrawPages")!;
             int total = (int)Call(pages, "getCount")!;
-            if (KeyFor((string?)Call(doc, "getURL") ?? "", total) != key || index < 0 || index >= total) return null;
+            if (KeyFor(doc, (string?)Call(doc, "getURL") ?? "", total) != key || index < 0 || index >= total) return null;
 
             Directory.CreateDirectory(folder);
             var full = Path.Combine(folder, $"{index + 1}.full.jpg");
@@ -297,7 +316,7 @@ public sealed class ImpressController : ISlidesApp
 
     // ---------------------------------------------------------------- commands
 
-    public string? Command(string cmd, int? slide)
+    public string? Command(string cmd, int? slide, Func<bool> wanted)
     {
         object? doc;
         try { doc = Document(); }
@@ -308,6 +327,7 @@ public sealed class ImpressController : ISlidesApp
             object pres = Call(doc, "getPresentation")!;
             object? ctrl = Controller(doc);
             int total = (int)Call(Call(doc, "getDrawPages")!, "getCount")!;
+            if (!wanted()) return null;
             bool wasPastEnd = pastEnd;
             pastEnd = false;
 
@@ -333,8 +353,14 @@ public sealed class ImpressController : ISlidesApp
             {
                 case "next":
                     if (wasPastEnd) { Call(pres, "end"); break; }
-                    pastEnd = (int)Call(ctrl, "getCurrentSlideIndex")! == total - 1;
+                    bool last = NextIndex(ctrl) < 0, wasPaused = (bool)Call(ctrl, "isPaused")!;
                     Call(ctrl, "gotoNextEffect");
+                    // The last slide may still have animations to play. Only the "click to exit" screen counts as paused.
+                    for (int i = 0; last && !wasPaused && !pastEnd && i < 6; i++)
+                    {
+                        Thread.Sleep(50);
+                        pastEnd = (bool)Call(ctrl, "isPaused")!;
+                    }
                     break;
                 case "back": Call(ctrl, "gotoPreviousEffect"); break;
                 case "reset": Call(ctrl, "gotoFirstSlide"); break;

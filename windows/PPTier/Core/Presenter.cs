@@ -31,8 +31,9 @@ public sealed class Presenter
 
     private ISlidesApp deck;
     private PptState state = new();
-    private readonly Dictionary<ISlidesApp, (string key, List<string> titles)> known = new();
+    private readonly Dictionary<ISlidesApp, (string key, List<string> titles, List<bool> hidden)> known = new();
     private List<string> titles = new();
+    private List<bool> hidden = new();
     private string titlesKey = "";
     private string pin = "auto"; // "auto", "slides" or "keys": set from the phone
     private long? startedAt;
@@ -55,6 +56,12 @@ public sealed class Presenter
 
     /** The slides program shows a pop-up and waits for a click. */
     private bool IsStuck => state.Stuck && !Foreground.IsPresentingElsewhere;
+
+    /** For the phone: why there are no pictures and notes although a deck is open. */
+    private string Note =>
+        IsStuck ? $"{deck.AppName} isn't answering. Close any pop-up it shows on the laptop to see pictures and notes here."
+        : NeedsEditing ? "PowerPoint opened this file in Protected View. Click Enable Editing on the laptop to see pictures and notes here."
+        : "";
 
     /** One line for the laptop window. */
     public string StatusText
@@ -107,10 +114,10 @@ public sealed class Presenter
             Foreground.Update();
             var states = await Task.WhenAll(apps.Select(ReadAsync));
             for (int i = 0; i < apps.Length; i++)
-                if (states[i].Titles != null) known[apps[i]] = (states[i].Key, states[i].Titles!);
+                if (states[i].Titles != null) known[apps[i]] = (states[i].Key, states[i].Titles!, states[i].Hidden ?? new());
 
             (Source, deck, state) = ChooseSource(states);
-            (titlesKey, titles) = known.TryGetValue(deck, out var t) && t.key == state.Key ? t : ("", new List<string>());
+            (titlesKey, titles, hidden) = known.TryGetValue(deck, out var t) && t.key == state.Key ? t : ("", new List<string>(), new List<bool>());
             WatchShow();
             var snap = Build();
             if (snap.Signature != Current?.Signature)
@@ -125,8 +132,9 @@ public sealed class Presenter
     /** One look at a slides program, and what it said last time. */
     private sealed class Look
     {
-        public Task<PptState>? Asking;
+        public Task<PptState?>? Asking; // null: it was busy
         public DateTime Since;
+        public bool Busy; // it answered "not now" last time
         public PptState Last = new();
     }
 
@@ -143,14 +151,16 @@ public sealed class Presenter
         if (look.Asking == null)
         {
             string knownKey = known.TryGetValue(app, out var k) ? k.key : "";
-            look.Since = DateTime.UtcNow;
-            look.Asking = app.Invoke(() => app.ReadState(knownKey)).ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : new PptState());
+            if (!look.Busy) look.Since = DateTime.UtcNow;
+            look.Asking = app.Invoke(() => app.ReadState(knownKey)).ContinueWith(t =>
+                t.IsCompletedSuccessfully ? t.Result : t.Exception?.GetBaseException() is BusyException ? null : new PptState());
         }
         if (await Task.WhenAny(look.Asking, Task.Delay(first ? 1200 : 50)) == look.Asking)
         {
             var now = await look.Asking;
             look.Asking = null;
-            return look.Last = now;
+            look.Busy = now == null;
+            if (now != null) return look.Last = now;
         }
         // Briefly busy (drawing a slide picture): nothing has changed as far as we know. Busy for long: it's stuck on something.
         if (DateTime.UtcNow - look.Since < TimeSpan.FromSeconds(8)) return look.Last;
@@ -161,11 +171,11 @@ public sealed class Presenter
     private static async Task<string?> PressAsync(ISlidesApp app, string cmd, int? slide)
     {
         int stage = 0; // 0 waiting, 1 running, 2 given up
-        var press = app.Invoke(() => Interlocked.CompareExchange(ref stage, 1, 0) == 0 ? app.Command(cmd, slide) : null);
+        var press = app.Invoke(() => Interlocked.CompareExchange(ref stage, 1, 0) == 0 ? app.Command(cmd, slide, () => Volatile.Read(ref stage) == 1) : null);
         if (await Task.WhenAny(press, Task.Delay(5000)) == press) return await press;
-        bool running = Interlocked.CompareExchange(ref stage, 2, 0) == 1;
         // A big deck can take a while to open its slideshow; the phone sees it when it's there.
-        if (running && (cmd is "start" or "startHere" or "goto")) return null;
+        if (cmd is "start" or "startHere" or "goto" && Volatile.Read(ref stage) == 1) return null;
+        Interlocked.Exchange(ref stage, 2);
         return $"{app.AppName} isn't answering. Close any pop-up it shows on the laptop, then try again.";
     }
 
@@ -181,6 +191,7 @@ public sealed class Presenter
             if (showing || state.Ended || state.Slide < 1) return;
             showing = true;
             endExpected = false;
+            JobQueue.NewShow();
             if (state.Slide == 1) startedAt = Now();
             else startedAt ??= Now();
         }
@@ -198,6 +209,7 @@ public sealed class Presenter
         for (int i = 0; pick < 0 && i < states.Length; i++)
             if (states[i].HasPresentation && Foreground.Is(apps[i].AppName)) pick = i;
         if (pick < 0) pick = Array.FindIndex(states, s => s.HasPresentation);
+        if (pick < 0) pick = Array.FindIndex(states, s => s.Stuck);
         if (pick < 0) pick = Array.FindIndex(states, s => s.Running);
         var app = pick >= 0 ? apps[pick] : apps[0];
         var s = pick >= 0 ? states[pick] : new PptState { Installed = apps.Any(a => a.Installed) };
@@ -246,17 +258,20 @@ public sealed class Presenter
     private string? Keys(string cmd, int? slide)
     {
         if (Foreground.Target == IntPtr.Zero) return "Click on your slides on the laptop once, then try again.";
+        // Its pop-up is in front: keys would answer the pop-up, not move the slides.
+        if (state.Stuck && Foreground.Is(deck.AppName)) return $"{deck.AppName} isn't answering. Close any pop-up it shows on the laptop, then try again.";
         // In a browser F5 reloads the page (and loses the presenter's place) instead of starting a show.
         if (cmd is "start" or "startHere" && Foreground.IsBrowser)
             return $"In {Foreground.App}, start the slideshow on the laptop once. Then Next and Back work from here.";
         Foreground.FocusTarget();
+        if (cmd != "blank") keysBlank = false; // any other key brings the slides back
         switch (cmd)
         {
             case "next": KeyPresser.Tap(KeyPresser.Right); break;
             case "back": KeyPresser.Tap(KeyPresser.Left); break;
             case "start": KeyPresser.Tap(KeyPresser.F5); break;
             case "startHere": KeyPresser.Tap(KeyPresser.F5, shift: true); break;
-            case "stop": KeyPresser.Tap(KeyPresser.Esc); keysBlank = false; break;
+            case "stop": KeyPresser.Tap(KeyPresser.Esc); break;
             case "reset": KeyPresser.Tap(KeyPresser.Home); break;
             case "blank": KeyPresser.Tap(KeyPresser.B); keysBlank = !keysBlank; break;
             case "goto": if (slide != null) KeyPresser.Digits(slide.Value + 1); break;
@@ -282,9 +297,7 @@ public sealed class Presenter
             ["startedAt"] = startedAt,
             ["host"] = Environment.MachineName,
             ["poll"] = null,
-            ["note"] = IsStuck ? $"{deck.AppName} isn't answering. Close any pop-up it shows on the laptop to see pictures and notes here."
-                : NeedsEditing
-                ? "PowerPoint opened this file in Protected View. Click Enable Editing on the laptop to see pictures and notes here." : "",
+            ["note"] = Note,
             ["sources"] = new Dictionary<string, object?>
             {
                 ["deck"] = new Dictionary<string, object?> { ["available"] = false, ["name"] = "" },
@@ -312,6 +325,7 @@ public sealed class Presenter
             f["deckName"] = state.Name;
             f["hint"] = !state.Running ? $"Open {deck.AppName} on the laptop"
                 : !state.HasPresentation ? $"Open your presentation in {deck.AppName}"
+                : state.ProtectedView ? "Just opened another file? Click Enable Editing in PowerPoint to use it here"
                 : !state.InShow ? "Ready when you are"
                 : state.Ended ? "The slideshow has ended"
                 : "";
@@ -323,17 +337,18 @@ public sealed class Presenter
             f["step"] = state.ClickIndex;
             f["steps"] = state.ClickCount;
             f["nextLabel"] = NextLabel(slide);
+            f["nextSlide"] = state.Ended ? -1 : NextSlide(slide) - 1; // from 0; -1 after the last one
             f["notes"] = state.Notes;
             f["blank"] = state.Blank;
             f["thumbs"] = true;
             slidesKey = titlesKey;
-            slides.AddRange(titles.Select(t => new Dictionary<string, object?> { ["title"] = t, ["kind"] = "ppt" }));
+            slides.AddRange(titles.Select((t, i) => new Dictionary<string, object?> { ["title"] = t, ["kind"] = "ppt", ["hidden"] = i < hidden.Count && hidden[i] }));
         }
         else
         {
             bool target = Foreground.Target != IntPtr.Zero;
             f["ready"] = target;
-            f["hint"] = target ? "" : "Click on your slides on the laptop once";
+            f["hint"] = target ? "" : Note != "" ? Note : "Click on your slides on the laptop once";
             f["canStart"] = target && !Foreground.IsBrowser; // F5 would reload the page: see Keys()
             f["slide"] = 0;
             f["total"] = 0;
@@ -359,8 +374,18 @@ public sealed class Presenter
         if (!state.InShow) return "";
         if (state.Ended) return "Nothing: the slideshow has ended";
         if (state.ClickIndex < state.ClickCount) return $"Next animation on this slide ({state.ClickIndex + 1} of {state.ClickCount})";
-        if (slide < state.Total) return $"Slide {slide + 1}: {(slide < titles.Count ? titles[slide] : "")}";
+        int next = NextSlide(slide);
+        if (next > 0) return $"Slide {next}: {(next <= titles.Count ? titles[next - 1] : "")}";
         return "End of the slideshow";
+    }
+
+    /** The slide after this one, from 1, skipping the hidden ones like the show does. 0 when there is none. */
+    private int NextSlide(int slide)
+    {
+        if (state.InShow && state.Next is { } said) return said;
+        for (int n = slide + 1; n <= state.Total; n++)
+            if (n > hidden.Count || !hidden[n - 1]) return n;
+        return 0;
     }
 
     public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
 
@@ -15,6 +16,8 @@ public sealed class PhoneRecord
     public string Device { get; set; } = "";
     public bool Allowed { get; set; }
     public bool Blocked { get; set; }
+    /** Allowed over Bluetooth, which can't prove who's calling: being allowed over Wi-Fi doesn't count there. Null: from before Wi-Fi existed, so it was. */
+    public bool? Bluetooth { get; set; }
     public DateTime LastSeen { get; set; }
     /** The secret this phone and laptop share for the Wi-Fi link (base64). Null until it's allowed over Wi-Fi. */
     public string? LanKey { get; set; }
@@ -42,9 +45,7 @@ public sealed class Settings
     public static Settings Load()
     {
         if (TestFolder == null) { MoveFromOldName(); FollowMovedApp(); }
-        Settings s;
-        try { s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings(); }
-        catch { s = new Settings(); }
+        var s = Read();
         if (string.IsNullOrWhiteSpace(s.Name) || FriendlyName.ColorOf(s.Name) == null)
         {
             var n = FriendlyName.Random();
@@ -59,6 +60,23 @@ public sealed class Settings
             s.Save();
         }
         return s;
+    }
+
+    private static Settings Read()
+    {
+        for (int attempt = 0; File.Exists(FilePath); attempt++)
+        {
+            try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings(); }
+            catch (Exception e)
+            {
+                // Another program (a virus scanner, a backup) may hold it for a moment.
+                if (attempt < 5 && e is IOException) { System.Threading.Thread.Sleep(200); continue; }
+                Log.Write("settings: couldn't read them, starting fresh: " + e.Message);
+                try { File.Copy(FilePath, FilePath + ".bad", overwrite: true); } catch { }
+                break;
+            }
+        }
+        return new Settings();
     }
 
     /** "Start with Windows" remembers where PuppeTier.exe was. If it was moved, point to where it is now. */
@@ -107,7 +125,11 @@ public sealed class Settings
                 Directory.CreateDirectory(Folder);
                 // Write next to it, then swap: a crash or power cut never leaves half a file (and forgotten phones).
                 var draft = FilePath + ".new";
-                File.WriteAllText(draft, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+                using (var file = File.Create(draft))
+                {
+                    JsonSerializer.Serialize(file, this, new JsonSerializerOptions { WriteIndented = true });
+                    file.Flush(flushToDisk: true);
+                }
                 File.Move(draft, FilePath, overwrite: true);
             }
             catch { /* settings are a convenience; never crash over them */ }
@@ -118,6 +140,22 @@ public sealed class Settings
     public List<PhoneRecord> KnownPhones() { lock (Gate) return Phones.ToList(); }
 
     public PhoneRecord? Phone(string id) { lock (Gate) return Phones.FirstOrDefault(p => p.Id == id); }
+
+    /** What a phone calls itself over Wi-Fi: made from its real id, which only Bluetooth phones nearby get to say. */
+    public string NetworkIdOf(string id) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"puppetier-phone|{id}|{LaptopId}")))[..32].ToLowerInvariant();
+
+    /** A phone known only from Wi-Fi said its real id over Bluetooth: one phone, one record. */
+    public bool Rename(string from, string to)
+    {
+        lock (Gate)
+        {
+            var p = Phones.FirstOrDefault(x => x.Id == from);
+            if (p == null || Phones.Any(x => x.Id == to)) return false;
+            p.Id = to;
+            return true;
+        }
+    }
 
     public PhoneRecord Remember(string id, string name, string device)
     {

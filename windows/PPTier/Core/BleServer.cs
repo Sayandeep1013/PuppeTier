@@ -49,7 +49,7 @@ public sealed class BleServer
         while (!stopped)
         {
             try { await CheckAsync(); }
-            catch (Exception e) { Log.Write("check failed: " + e); SetStatus("Bluetooth problem: " + e.Message, false); }
+            catch (Exception e) { Log.Write("check failed: " + e); SetStatus("Bluetooth isn't answering. Trying again… If this stays, turn Bluetooth off and on.", false); }
             await Task.Delay(3000);
         }
     }
@@ -80,16 +80,19 @@ public sealed class BleServer
             Log.Write($"advertising is {provider.AdvertisementStatus}; restarting it");
             try { provider.StartAdvertising(Advertising); } catch (Exception e) { Log.Write("restart failed: " + e.Message); }
         }
+        else SetStatus("Ready. Phones nearby can find this laptop.", true); // clears a problem that's over
     }
 
     private static readonly GattServiceProviderAdvertisingParameters Advertising = new() { IsConnectable = true, IsDiscoverable = true };
 
     private static bool IsAdvertising(GattServiceProviderAdvertisementStatus s) => s.ToString().StartsWith("Started", StringComparison.Ordinal);
 
+    private const string CantStart = "Windows couldn't start Bluetooth for PuppeTier. Trying again… Turning Bluetooth off and on usually helps.";
+
     private async Task StartAsync()
     {
         var created = await GattServiceProvider.CreateAsync(ServiceUuid);
-        if (created.Error != BluetoothError.Success) { SetStatus($"Couldn't start Bluetooth ({created.Error}).", false); return; }
+        if (created.Error != BluetoothError.Success) { Log.Write($"GATT service: {created.Error}"); SetStatus(CantStart, false); return; }
         var p = created.ServiceProvider;
 
         var info = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object>
@@ -114,7 +117,8 @@ public sealed class BleServer
         });
         if (infoResult.Error != BluetoothError.Success || commandResult.Error != BluetoothError.Success || eventsResult.Error != BluetoothError.Success)
         {
-            SetStatus("Couldn't start Bluetooth (characteristics).", false);
+            Log.Write($"characteristics: {infoResult.Error}, {commandResult.Error}, {eventsResult.Error}");
+            SetStatus(CantStart, false);
             return;
         }
 
