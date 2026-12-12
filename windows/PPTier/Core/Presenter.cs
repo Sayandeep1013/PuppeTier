@@ -60,6 +60,8 @@ public sealed class Presenter
     /** For the phone: why there are no pictures and notes although a deck is open. */
     private string Note =>
         IsStuck ? $"{deck.AppName} isn't answering. Close any pop-up it shows on the laptop to see pictures and notes here."
+        : Foreground.Is("LibreOffice Impress") && !apps[1].Installed
+            ? "This LibreOffice is a portable or Store version, which only takes Next and Back. The normal one from libreoffice.org also sends pictures and notes."
         : NeedsEditing ? "PowerPoint opened this file in Protected View. Click Enable Editing on the laptop to see pictures and notes here."
         : "";
 

@@ -40,6 +40,9 @@ public partial class MainWindow : FluentWindow
     {
         this.app = app;
         InitializeComponent();
+        // 1366×768 laptops, and bigger ones at 150%: keep the title bar and its close button on the screen.
+        MinHeight = Math.Min(MinHeight, SystemParameters.WorkArea.Height);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height - 16);
         color = (Color)ColorConverter.ConvertFromString(app.Settings.Color);
 
         bool watching = false;

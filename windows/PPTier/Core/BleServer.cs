@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -77,17 +78,20 @@ public sealed class BleServer
         // creating a second one would leave phones talking to the old copy.
         if (!IsAdvertising(provider.AdvertisementStatus))
         {
+            // Some Bluetooth chips and company rules never let it through: don't keep promising.
+            if (++restarts >= 5) SetStatus("Bluetooth doesn't let PuppeTier be seen on this laptop. Use Wi-Fi, hotspot or USB cable below.", false);
             Log.Write($"advertising is {provider.AdvertisementStatus}; restarting it");
             try { provider.StartAdvertising(Advertising); } catch (Exception e) { Log.Write("restart failed: " + e.Message); }
         }
-        else SetStatus("Ready. Phones nearby can find this laptop.", true); // clears a problem that's over
+        else { restarts = 0; SetStatus("Ready. Phones nearby can find this laptop.", true); } // clears a problem that's over
     }
 
     private static readonly GattServiceProviderAdvertisingParameters Advertising = new() { IsConnectable = true, IsDiscoverable = true };
 
     private static bool IsAdvertising(GattServiceProviderAdvertisementStatus s) => s.ToString().StartsWith("Started", StringComparison.Ordinal);
 
-    private const string CantStart = "Windows couldn't start Bluetooth for PuppeTier. Trying again… Turning Bluetooth off and on usually helps.";
+    private const string CantStart = "Windows couldn't start Bluetooth for PuppeTier. Trying again… Turn Bluetooth off and on, or use Wi-Fi, hotspot or USB cable below.";
+    private int restarts;
 
     private async Task StartAsync()
     {
@@ -129,7 +133,7 @@ public sealed class BleServer
         {
             Log.Write($"advertising: {e.Status} ({e.Error})");
             if (IsAdvertising(e.Status)) SetStatus("Ready. Phones nearby can find this laptop.", true);
-            else SetStatus("Bluetooth paused. Restarting…", false);
+            else if (restarts < 5) SetStatus("Bluetooth paused. Restarting…", false);
         };
         provider = p;
         p.StartAdvertising(Advertising);
@@ -174,10 +178,26 @@ public sealed class BleServer
             var bytes = Bytes(request.Value);
             if (request.Option == GattWriteOption.WriteWithResponse) request.Respond();
             var phone = PhoneFor(args.Session);
+            // A phone with small Bluetooth packets sends a longer message in parts, each with its place in the whole.
+            if (request.Offset > 0)
+            {
+                if (!parts.TryGetValue(phone.Key, out var start) || start.Length != request.Offset) return;
+                bytes = start.Concat(bytes).ToArray();
+            }
+            if (!IsWhole(bytes)) { if (bytes.Length < 8192) parts[phone.Key] = bytes; return; }
+            parts.TryRemove(phone.Key, out _);
             _ = Task.Run(() => hub.HandleAsync(phone, bytes));
         }
         catch { }
         finally { deferral.Complete(); }
+    }
+
+    private readonly ConcurrentDictionary<string, byte[]> parts = new();
+
+    private static bool IsWhole(byte[] json)
+    {
+        try { using var _ = JsonDocument.Parse(json); return true; }
+        catch (JsonException) { return false; }
     }
 
     private Phone PhoneFor(GattSession session)
