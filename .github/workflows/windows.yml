@@ -8,6 +8,10 @@ on:
     branches: [main]
     paths: ['windows/**', '.github/workflows/windows.yml']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version number for this test build'
+        default: '0.0.1'
 
 jobs:
   build:
@@ -19,7 +23,10 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Publish one-file PuppeTier.exe
-        run: dotnet publish windows/PPTier/PPTier.csproj -c Release -o out
+        run: dotnet publish windows/PPTier/PPTier.csproj -c Release -o out "-p:Version=$env:VERSION"
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version || '0.0.1' }}
 
       - name: Sign
         shell: pwsh
