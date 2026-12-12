@@ -20,7 +20,7 @@ It connects over **Bluetooth**, with no pairing. No Bluetooth on the laptop? The
     <td width="25%" align="center"><img src="docs/images/android-home.png" alt="Phone: home screen, a laptop nearby"></td>
     <td width="25%" align="center"><img src="docs/images/android-remote-ready.png" alt="Phone: deck open, ready to start"></td>
     <td width="25%" align="center"><img src="docs/images/android-remote-live.png" alt="Phone: presenting live"></td>
-    <td width="25%" align="center"><img src="docs/images/android-update.png" alt="Phone: an update, ready to install"></td>
+    <td width="25%" align="center"><img src="docs/images/android-wifi.png" alt="Phone: connecting over Wi-Fi, a hotspot or a USB cable"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Find your laptop.</b><br>Every phone and laptop gets a friendly name and colour.</sub></td>
