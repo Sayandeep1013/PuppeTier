@@ -7,6 +7,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -54,7 +55,7 @@ public sealed class ImpressController : ISlidesApp
         object? doc;
         try { doc = Document(); }
         catch { manager = null; return s; }
-        if (doc == null) { s.Running = LibreOfficeRunning(); return s; }
+        if (doc == null) { s.Running = WindowOpen(); return s; }
         s.Running = true;
         try
         {
@@ -117,6 +118,8 @@ public sealed class ImpressController : ISlidesApp
     private object? Document()
     {
         if (!Installed || !LibreOfficeRunning()) { manager = null; return null; }
+        // Asked while it's still starting (or closing), Windows would start a second, invisible LibreOffice that stays.
+        if (manager == null && !WindowOpen()) return null;
         manager ??= Activator.CreateInstance(Type.GetTypeFromProgID("com.sun.star.ServiceManager")!);
         object desktop = Call(manager!, "createInstance", "com.sun.star.frame.Desktop")!;
         object? current = Call(desktop, "getCurrentComponent");
@@ -156,6 +159,26 @@ public sealed class ImpressController : ISlidesApp
         }
         return false;
     }
+
+    /** Is a LibreOffice window open? Only then is it ready to answer. The start-up picture has no title. */
+    private static bool WindowOpen()
+    {
+        bool found = false;
+        var text = new StringBuilder(256);
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h) || GetClassName(h, text, text.Capacity) == 0 || text.ToString() != "SALFRAME") return true;
+            found = GetWindowTextLength(h) > 0;
+            return !found;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    private delegate bool WindowSeen(IntPtr window, IntPtr extra);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowSeen seen, IntPtr extra);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextLength(IntPtr window);
 
     private static int EditingSlide(object doc)
     {
