@@ -34,6 +34,7 @@ public partial class MainWindow : FluentWindow
     private string? confirmingForget;
     private readonly DispatcherTimer confirmTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer noteTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private readonly DispatcherTimer helpTimer = new() { Interval = TimeSpan.FromSeconds(6) };
     private bool closingConfirmed;
 
     public MainWindow(App app)
@@ -58,6 +59,7 @@ public partial class MainWindow : FluentWindow
         };
 
         NameText.Text = app.Settings.Name;
+        LanStep2.Text = $"2. On the phone, open PuppeTier, tap “Wi-Fi, hotspot or USB cable”, then “{app.Settings.Name}”.";
         Step2Text.Text = $"Open it and tap “{app.Settings.Name}”";
         FooterText.Text = "Straight from phone to laptop. No account, nothing goes through the internet.";
         ApplyColors();
@@ -72,6 +74,16 @@ public partial class MainWindow : FluentWindow
         LanToggle.IsChecked = app.Settings.Lan;
         LanToggle.Checked += (_, _) => app.Lan.SetEnabled(true);
         LanToggle.Unchecked += (_, _) => app.Lan.SetEnabled(false);
+
+        // Without Bluetooth, the other way is the one to use: show how, without a click. Once, and only when no phone is on yet.
+        helpTimer.Tick += (_, _) =>
+        {
+            helpTimer.Stop();
+            if (!app.Ble.Ready && app.Settings.Lan && !app.Hub.Phones.Any(p => p.Authed)) LanCard.IsExpanded = true;
+        };
+        helpTimer.Start();
+        LanCard.Expanded += (_, _) => LanHint.Visibility = Visibility.Collapsed;
+        LanCard.Collapsed += (_, _) => LanHint.Visibility = Visibility.Visible;
 
         confirmTimer.Tick += (_, _) => { confirmTimer.Stop(); confirmingForget = null; phonesSignature = ""; Refresh(); };
         settleTimer.Tick += (_, _) => { settleTimer.Stop(); settling = false; Refresh(); };
@@ -131,6 +143,7 @@ public partial class MainWindow : FluentWindow
         bool bluetoothReady = app.Ble.Ready, lanReady = app.Lan.Ready, reachable = bluetoothReady || lanReady;
         BluetoothText.Text = app.Ble.Status;
         BluetoothDot.Fill = new SolidColorBrush(bluetoothReady ? Good : app.Ble.Unusable ? Idle : Waiting);
+        BluetoothButton.Visibility = app.Ble.Off ? Visibility.Visible : Visibility.Collapsed;
         LanText.Text = app.Lan.Status;
         LanDot.Fill = new SolidColorBrush(lanReady ? Good : Idle);
         LanIcon.Symbol = app.Settings.Lan ? SymbolRegular.Wifi124 : SymbolRegular.WifiOff24;
@@ -183,7 +196,8 @@ public partial class MainWindow : FluentWindow
         var live = phones.FirstOrDefault(p => p.Authed);
         (ReadyText.Text, ReadyDot.Fill) = connected switch
         {
-            0 when bluetoothReady => ("Ready · phones nearby can see this laptop", (Brush)new SolidColorBrush(Good)),
+            0 when bluetoothReady && lanReady => ("Ready · connect over Bluetooth or Wi-Fi", (Brush)new SolidColorBrush(Good)),
+            0 when bluetoothReady => ("Ready · phones nearby can see this laptop", new SolidColorBrush(Good)),
             0 when lanReady => ("Ready over Wi-Fi · phones on the same network can see this laptop", new SolidColorBrush(Good)),
             0 => ("Not visible to phones yet", new SolidColorBrush(Waiting)),
             1 => ($"Connected to {live!.Name}", new SolidColorBrush(Good)),
@@ -378,6 +392,19 @@ public partial class MainWindow : FluentWindow
         }
     }
 
+    /** Opens the page of Windows Settings named in the button's Tag. */
+    private void WindowsSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not string page || !page.StartsWith("ms-settings:", StringComparison.Ordinal)) return;
+        try { Process.Start(new ProcessStartInfo(page) { UseShellExecute = true }); }
+        catch (Exception ex)
+        {
+            Log.Write("open Windows Settings failed: " + ex.Message);
+            ShowNote("Couldn't open Windows Settings", "Open Settings yourself and choose “Bluetooth & devices” or “Network & internet”.", InfoBarSeverity.Warning);
+            Scroller.ScrollToTop();
+        }
+    }
+
     private void AddressBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key != System.Windows.Input.Key.Enter || !AddressButton.IsEnabled) return;
@@ -419,7 +446,7 @@ public partial class MainWindow : FluentWindow
     private void SettingCard_Click(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource != sender) return;
-        var toggle = sender == StartupCard ? StartupToggle : sender == LanCard ? LanToggle : TrayToggle;
+        var toggle = sender == StartupCard ? StartupToggle : TrayToggle;
         toggle.IsChecked = toggle.IsChecked != true;
         toggle.Focus();
     }

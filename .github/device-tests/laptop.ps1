@@ -11,6 +11,7 @@ function Check($name, $ok, $note = '') {
 function Snap($name) {
   $signal = [Threading.EventWaitHandle]::OpenExisting('PPTier.Windows.Snapshot'); $signal.Set() | Out-Null; Start-Sleep 3
   Copy-Item "$env:TEMP\PuppeTier\window-full.png" "shots\$name.png" -ErrorAction SilentlyContinue
+  Copy-Item "$env:TEMP\PuppeTier\window.png" "shots\$name-in-view.png" -ErrorAction SilentlyContinue
 }
 $os = Get-CimInstance Win32_OperatingSystem
 "### $($os.Caption) $($os.Version), $env:PROCESSOR_ARCHITECTURE" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
@@ -23,6 +24,7 @@ $window = & "$here\window.ps1"; $window
 Snap 'window-first'
 Check 'Opens and shows its window' ($window -match 'THIS LAPTOP IS')
 Check 'Without Bluetooth it says so and points to the other way' ($window -match 'Use Wi-Fi, hotspot or USB cable below')
+Check 'Without Bluetooth it shows every other way, without a click' (($window -match 'The same Wi-Fi') -and ($window -match "Your phone's hotspot") -and ($window -match 'A USB cable') -and ($window -match "This laptop's hotspot"))
 Check 'Ready over the network' ($window -match 'Ready on ')
 Check 'Says where to get the phone app' ($window -match 'github.com/Sayandeep1013/PuppeTier')
 Check 'Settings are saved in a folder with other letters' (Test-Path (Join-Path $env:PUPPETIER_DATA 'settings.json'))

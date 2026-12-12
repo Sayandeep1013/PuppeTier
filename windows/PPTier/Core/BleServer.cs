@@ -35,6 +35,9 @@ public sealed class BleServer
     /** This laptop has no Bluetooth that PuppeTier can use (not just switched off). */
     public bool Unusable { get; private set; }
 
+    /** This laptop has Bluetooth, but it's switched off. */
+    public bool Off { get; private set; }
+
     /** Bluetooth status changed. Raised on a background thread. */
     public event Action? Changed;
 
@@ -70,7 +73,7 @@ public sealed class BleServer
         if (radio != null && radio.State != RadioState.On)
         {
             Teardown();
-            SetStatus("Bluetooth is off. Turn it on in the Windows quick settings, or use the way below.", false);
+            SetStatus("Bluetooth is off. Turn it on in the Windows quick settings, or use the way below.", false, off: true);
             return;
         }
         if (provider == null) { Log.Write("starting GATT service"); await StartAsync(); return; }
@@ -156,13 +159,14 @@ public sealed class BleServer
         hub.RemoveWhere(Via);
     }
 
-    private void SetStatus(string text, bool ready, bool unusable = false)
+    private void SetStatus(string text, bool ready, bool unusable = false, bool off = false)
     {
         if (Status == text && Ready == ready) return;
         Log.Write("Bluetooth: " + text);
         Status = text;
         Ready = ready;
         Unusable = unusable;
+        Off = off;
         Changed?.Invoke();
     }
 
