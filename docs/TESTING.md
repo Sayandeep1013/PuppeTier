@@ -4,7 +4,7 @@ Thanks for helping! Start at the top and follow along. You don't need to know an
 
 **Short on time?** Do steps 1 to 5, then [send the results](#step-9-send-the-results). That's about 15 minutes and already helps a lot.
 
-1. [Download](#step-1-download) · 2. [Install](#step-2-install-5-min) · 3. [Connect](#step-3-connect-3-min) · 4. [Learn the buttons](#step-4-learn-the-buttons-2-min) · 5. [Present](#step-5-present-7-min) · 6. [Other ways to connect](#step-6-other-ways-to-connect-8-min) · 7. [Other apps](#step-7-other-apps-3-min) · 8. [Break it](#step-8-break-it-5-min) · 9. [Send the results](#step-9-send-the-results)
+**Steps:** 1 [Download](#step-1-download) · 2 [Install](#step-2-install-5-min) · 3 [Connect](#step-3-connect-3-min) · 4 [Learn the buttons](#step-4-learn-the-buttons-2-min) · 5 [Present](#step-5-present-7-min) · 6 [Other ways to connect](#step-6-other-ways-to-connect-8-min) · 7 [Other apps](#step-7-other-apps-3-min) · 8 [Break it](#step-8-break-it-5-min) · 9 [Send the results](#step-9-send-the-results)
 
 ## What PuppeTier is
 
@@ -92,8 +92,6 @@ We start with **Bluetooth**, because it's the easiest. **No Bluetooth on the lap
 
 ## Step 4. Learn the buttons (2 min)
 
-<img align="right" src="images/android-remote-live.png" width="250" alt="The remote during a show: slide picture, what comes next, slide strip, NEXT and BACK">
-
 | On the phone | What it does |
 |---|---|
 | **NEXT** | Next slide or animation |
@@ -107,7 +105,9 @@ We start with **Bluetooth**, because it's the easiest. **No Bluetooth on the lap
 | **Strip of small slides** | Tap one to look at it on the phone only. **Show everyone** puts it on the big screen. |
 | **⋮** | Restart the timer, back to the first slide, end the show, switch laptop, updates |
 
-<br clear="right">
+<p align="center">
+<img src="images/android-remote-live.png" width="250" alt="The remote during a show: slide picture, what comes next, slide strip, NEXT and BACK">
+</p>
 
 ## Step 5. Present (7 min)
 
@@ -115,24 +115,24 @@ Open **PuppeTier-test-deck.pptx** on the laptop. **Don't** start the slideshow: 
 
 | # | Do this | ✅ Expect |
 |---|---|---|
-| C0 | *(PowerPoint)* You see a yellow bar, *Protected View*. Look at the phone before you click anything, then click **Enable Editing** on the laptop. | The phone says to click **Enable Editing**. After you do, C1 works. |
-| C1 | Look at the phone. | The file name, a picture of slide 1, *1 / 8*, your notes and the strip of slides. |
-| C2 | Tap **Start slideshow**. | The show starts on the laptop. The phone says *Live on the big screen* and the timer runs. |
-| C3 | **NEXT**, **BACK**, **NEXT**, **NEXT**. You're now on slide 3. | The laptop follows at once, every time. The picture, number and notes on the phone follow too. |
-| C4 | Press **volume down**, **volume up**, then **volume down** again. | The same as NEXT, BACK, NEXT. You're on slide 4. |
-| C12 | Slide 4: press **NEXT** three times. | One line appears at a time. In PowerPoint the phone counts them, e.g. *2 of 3 animations on this slide*. |
-| C15 | Press **NEXT** once more. | It goes from slide 4 to **6**. Slide 5 is hidden and is skipped. In the strip it's marked *Hidden*. |
-| C5 | Slide 6: in the strip, tap slide 2 **once**. | You see it on the phone only. The big screen doesn't change. |
-| C6 | Tap **Show everyone**. | The big screen jumps to slide 2. |
-| C7 | Jump to slide 7 the same way. Tap the **eye** button, then tap it again. | The big screen goes black, then comes back. |
-| C8 | Scroll to the notes on slide 7 and tap them. Tap again. | The whole long note is readable. It hides, then comes back. |
-| C14 | Go to slide 8 and press **NEXT** twice. | Two lines appear, one at a time. The show doesn't end yet. |
-| C10 | Press **NEXT**, then **NEXT** again. | First the phone says *Nothing: the slideshow has ended*. Then the show closes. |
-| C9 | Start again and go a few slides on. **⋮ → Back to the first slide**. | It asks first, then goes to slide 1. |
-| C11 | **⋮ → End the slideshow**. | It asks first, then the show ends. |
-| C13 | Start again and turn the phone sideways (with auto-rotate on). | Two columns. Nothing overlaps or is cut off. |
-| C16 | End the show. Change the text on slide 2, then start the show again. | The small pictures show your change. |
-| C17 | During the show, switch to the editing window (**Alt + Tab**) and open **File → Save as**. Leave that box open and press **NEXT** on the phone. | Either NEXT works, or within about 10 seconds the phone says the program isn't answering. After you close the box, NEXT works and doesn't skip a slide. |
+| C1 | *(PowerPoint)* You see a yellow bar, *Protected View*. Look at the phone before you click anything, then click **Enable Editing** on the laptop. | The phone says to click **Enable Editing**. After you do, C2 works. |
+| C2 | Look at the phone. | The file name, a picture of slide 1, *1 / 8*, your notes and the strip of slides. |
+| C3 | Tap **Start slideshow**. | The show starts on the laptop. The phone says *Live on the big screen* and the timer runs. |
+| C4 | **NEXT**, **BACK**, **NEXT**, **NEXT**. You're now on slide 3. | The laptop follows at once, every time. The picture, number and notes on the phone follow too. |
+| C5 | Press **volume down**, **volume up**, then **volume down** again. | The same as NEXT, BACK, NEXT. You're on slide 4. |
+| C6 | Slide 4: press **NEXT** three times. | One line appears at a time. In PowerPoint the phone counts them, e.g. *2 of 3 animations on this slide*. |
+| C7 | Press **NEXT** once more. | It goes from slide 4 to **6**. Slide 5 is hidden and is skipped. In the strip it's marked *Hidden*. |
+| C8 | Slide 6: in the strip, tap slide 2 **once**. | You see it on the phone only. The big screen doesn't change. |
+| C9 | Tap **Show everyone**. | The big screen jumps to slide 2. |
+| C10 | Jump to slide 7 the same way. Tap the **eye** button, then tap it again. | The big screen goes black, then comes back. |
+| C11 | Scroll to the notes on slide 7 and tap them. Tap again. | The whole long note is readable. It hides, then comes back. |
+| C12 | Go to slide 8 and press **NEXT** twice. | Two lines appear, one at a time. The show doesn't end yet. |
+| C13 | Press **NEXT**, then **NEXT** again. | First the phone says *Nothing: the slideshow has ended*. Then the show closes. |
+| C14 | Start again and go a few slides on. **⋮ → Back to the first slide**. | It asks first, then goes to slide 1. |
+| C15 | **⋮ → End the slideshow**. | It asks first, then the show ends. |
+| C16 | Start again and turn the phone sideways (with auto-rotate on). | Two columns. Nothing overlaps or is cut off. |
+| C17 | End the show. Change the text on slide 2, then start the show again. | The small pictures show your change. |
+| C18 | During the show, switch to the editing window (**Alt + Tab**) and open **File → Save as**. Leave that box open and press **NEXT** on the phone. | Either NEXT works, or within about 10 seconds the phone says the program isn't answering. After you close the box, NEXT works and doesn't skip a slide. |
 
 ## Step 6. Other ways to connect (8 min)
 
@@ -206,7 +206,7 @@ Presenting with: PowerPoint / LibreOffice / Google Slides / other
 
 Install    A1 A2 A3 A4 A5:
 Connect    B1 B2 B3 B4 B5:
-Present    C0 C1 C2 C3 C4 C12 C15 C5 C6 C7 C8 C14 C10 C9 C11 C13 C16 C17:
+Present    C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18:
 Other ways W1 W2 W3 W4 W5 W6 W7 W8:
 Other apps D1 D2 D3 D4:
 Break it   E1 E2 E3 E4 E5 E6 E7 E8:
