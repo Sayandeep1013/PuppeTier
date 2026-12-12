@@ -657,6 +657,29 @@ private fun NowCard(
                     color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+            // Above the picture: on most phones the bottom of this card is out of sight, and Start is what's needed first.
+            val waiting = !view.ready && view.canStart
+            AnimatedVisibility(waiting, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onStart,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                        contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_play), null, Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MediumContainerHeight)))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text("Start slideshow", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+                    }
+                    if (view.slide > 0) {
+                        OutlinedButton(
+                            onClick = onStartHere,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                        ) { Text("From slide ${view.slide + 1}") }
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (view.thumbs) {
                     // Held sideways the card is wide but short: a fixed-size picture leaves room for the title and Start.
@@ -700,33 +723,12 @@ private fun NowCard(
                 Text(t.ifBlank { "Slide ${view.slide + 1}" }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             AnimatedContent(
-                targetState = !view.ready && view.canStart,
+                targetState = waiting,
                 transitionSpec = { (fadeIn(motion.defaultEffectsSpec()) + scaleIn(initialScale = 0.92f)) togetherWith fadeOut(motion.fastEffectsSpec()) },
-                label = "startOrProgress",
-            ) { waiting ->
-                if (waiting) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(view.hint.ifBlank { "Ready when you are." }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = onStart,
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
-                                contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
-                            ) {
-                                Icon(painterResource(R.drawable.ic_play), null, Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MediumContainerHeight)))
-                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                Text("Start slideshow", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
-                            }
-                            if (view.slide > 0) {
-                                OutlinedButton(
-                                    onClick = onStartHere,
-                                    shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
-                                ) { Text("From slide ${view.slide + 1}") }
-                            }
-                        }
-                    }
+                label = "hintOrProgress",
+            ) { hint ->
+                if (hint) {
+                    Text(view.hint.ifBlank { "Ready when you are." }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 } else if (view.total > 1) {
                     val progress by animateFloatAsState((view.slide + 1) / view.total.toFloat(), motion.defaultSpatialSpec(), label = "deck")
                     LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())

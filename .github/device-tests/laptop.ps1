@@ -27,7 +27,7 @@ Check 'Ready over the network' ($window -match 'Ready on ')
 Check 'Says where to get the phone app' ($window -match 'github.com/Sayandeep1013/PuppeTier')
 Check 'Settings are saved in a folder with other letters' (Test-Path (Join-Path $env:PUPPETIER_DATA 'settings.json'))
 
-$allow = Start-Job { param($d) for ($i = 0; $i -lt 30; $i++) { Start-Sleep 1; $r = & "$d\window.ps1" -Click Allow; if ($r -match 'pressed') { return $r } }; 'never asked' } -ArgumentList $here
+$allow = Start-Job { param($d) for ($i = 0; $i -lt 150; $i++) { Start-Sleep 1; $r = & "$d\window.ps1" -Click Allow; if ($r -match 'pressed') { return $r } }; 'never asked' } -ArgumentList $here
 $steps = if ($Impress) { 'wait:view,start,next,next,next,back,goto:1,thumbs,blank,blank,stop' } else { 'wait:view,timer,wait:2' }
 if ($Impress) {
   python "$here\make_deck.py" deck.pptx --square

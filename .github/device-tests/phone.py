@@ -147,6 +147,10 @@ found = wait('Orange Guava', seconds=25)
 if check('The phone finds the laptop by itself', found, '' if found else 'trying by address'):
     shot('found'); tap(found)
 else:
+    # Is it the app, or does this emulator not pass announcements on? Say one inside the phone itself.
+    print(sh('ip -4 addr | grep inet; cat /proc/net/udp /proc/net/udp6 | grep -i :A113'), flush=True)
+    sh("""echo '{"app":"pptier","v":1,"t":"here","id":"0123456789abcdef","name":"Inner Voice"}' | nc -u -w 1 127.0.0.1 41235""")
+    check('The app itself hears announcements', wait('Inner Voice', seconds=6)); time.sleep(10)
     pretend.terminate(); pretend = laptop('--no-announce', '--dial', '127.0.0.1')
     if check('By address: the phone asks before connecting', wait('wants to connect', seconds=15)):
         tap(find('Connect', exact=True))
@@ -156,20 +160,28 @@ code = re.findall(r', code (\d{4})', said or '')
 check('A secure link is made', code)
 if code: check('Both screens show the same 4 digits', wait(code[-1], seconds=10), code[-1]); shot('code')
 check('The remote opens after Allow', wait('Next slide', seconds=30)); shot('remote')
-hit = find('Start', exact=True)
+w, h = size()
+hit = find('Start slideshow')
+check('Start is in view without scrolling', hit and hit[1][3] - hit[1][1] > 30 and hit[1][3] < find('Next slide')[1][1], hit and hit[1])
 if hit: tap(hit)
 check('Start reaches the laptop', laptop_said('<- start', 8))
 hit = find('Next slide')
 if hit: tap(hit)
 check('NEXT reaches the laptop', laptop_said('<- next', 8))
-check('The phone shows the next slide', wait('Why a phone remote?', seconds=8))
+check('The phone shows the next slide', wait('Slide 2 of 6', seconds=8))
 check('Slide pictures arrive', laptop_said('<- picture', 10)); time.sleep(2); shot('presenting')
 
 # ---- leaving and coming back
-links = (open('laptop.log', encoding='utf-8').read()).count('secure link up')
 sh('input keyevent KEYCODE_HOME'); time.sleep(6); start()
 if '--dial' not in pretend.args:
-    check('Comes back by itself after leaving the app', wait('Next slide', seconds=20) and laptop_said('proof: good', 15))
+    # It may have stayed connected all along. What counts: no question, and NEXT works again.
+    def presses(): return open('laptop.log', encoding='utf-8').read().count('<- next')
+    before, hit = presses(), wait('Connected over', seconds=20) and find('Next slide')
+    if hit: tap(hit); time.sleep(2)
+    check('Works again after leaving the app', presses() > before)
+    # The laptop's app closes and opens again: the phone has to come back by itself, with its key.
+    pretend.terminate(); time.sleep(12); pretend = laptop()
+    check('Comes back by itself when the laptop does', laptop_said('proof: good', 40) and wait('Connected over', seconds=10))
 sh('input keyevent KEYCODE_BACK'); time.sleep(1.5)
 check('Back asks before leaving', wait('Leave', seconds=6)); shot('back')
 sh('input keyevent KEYCODE_BACK'); time.sleep(1)
@@ -193,7 +205,8 @@ sh('settings put system font_scale 1.0')
 variant('small-phone', 'wm size 720x1280', 'wm density 360', undo=('wm size reset', 'wm density reset'))
 variant('small-phone-big-text', 'wm size 720x1280', 'wm density 360', 'settings put system font_scale 1.5')
 sh('wm size reset; wm density reset; settings put system font_scale 1.0')
-variant('sideways', 'settings put system accelerometer_rotation 0', 'settings put system user_rotation 1', undo=('settings put system user_rotation 0',))
+variant('sideways', 'settings put system accelerometer_rotation 0', 'settings put system user_rotation 1', 'cmd window user-rotation lock 1 || wm set-user-rotation lock 1',
+        undo=('settings put system user_rotation 0', 'cmd window user-rotation lock 0 || wm set-user-rotation lock 0'))
 variant('tablet', 'wm size 1600x2560', 'wm density 320', undo=('wm size reset', 'wm density reset'))
 if int(api) >= 29:
     variant('light', 'cmd uimode night no'); variant('dark', 'cmd uimode night yes')
