@@ -4,7 +4,7 @@ labels: [test report]
 body:
   - type: markdown
     attributes:
-      value: "Thanks for testing! The checklist is in [docs/TESTING.md](https://github.com/Sayandeep1013/PuppeTier/blob/main/docs/TESTING.md). Write ✅ or ❌ after each number."
+      value: "Thanks for testing! The steps are in [docs/TESTING.md](https://github.com/Sayandeep1013/PuppeTier/blob/main/docs/TESTING.md). Write ✅ or ❌ after each number."
   - type: input
     id: version
     attributes:
