@@ -53,6 +53,9 @@ public sealed class Presenter
     /** A file waits behind PowerPoint's Enable Editing button, and the presenter isn't busy in a browser or PDF. */
     private bool NeedsEditing => state.ProtectedView && !Foreground.IsPresentingElsewhere;
 
+    /** The slides program shows a pop-up and waits for a click. */
+    private bool IsStuck => state.Stuck && !Foreground.IsPresentingElsewhere;
+
     /** One line for the laptop window. */
     public string StatusText
     {
@@ -65,6 +68,7 @@ public sealed class Presenter
                 if (state.Ended) return $"{deck.AppName} · {state.Name} · slideshow ended";
                 return $"{deck.AppName} · {state.Name} · slide {state.Slide} of {state.Total}";
             }
+            if (IsStuck) return $"{deck.AppName} isn't answering: close its pop-up";
             if (NeedsEditing) return "PowerPoint · Protected View: click Enable Editing";
             return Foreground.Target == IntPtr.Zero
                 ? "Waiting: click on your slides once"
@@ -101,12 +105,7 @@ public sealed class Presenter
         try
         {
             Foreground.Update();
-            var reads = apps.Select(a =>
-            {
-                string knownKey = known.TryGetValue(a, out var k) ? k.key : "";
-                return a.Invoke(() => a.ReadState(knownKey)).ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : new PptState());
-            }).ToArray();
-            var states = await Task.WhenAll(reads);
+            var states = await Task.WhenAll(apps.Select(ReadAsync));
             for (int i = 0; i < apps.Length; i++)
                 if (states[i].Titles != null) known[apps[i]] = (states[i].Key, states[i].Titles!);
 
@@ -121,6 +120,53 @@ public sealed class Presenter
             }
         }
         finally { refreshing.Release(); }
+    }
+
+    /** One look at a slides program, and what it said last time. */
+    private sealed class Look
+    {
+        public Task<PptState>? Asking;
+        public DateTime Since;
+        public PptState Last = new();
+    }
+
+    private readonly Dictionary<ISlidesApp, Look> looks = new();
+
+    /**
+     * Asks a slides program what it's doing, without ever waiting long for it. An open pop-up ("Recover documents?",
+     * "Save changes?") makes it stop answering, and that mustn't freeze the remote: NEXT still has to work elsewhere.
+     */
+    private async Task<PptState> ReadAsync(ISlidesApp app)
+    {
+        if (!looks.TryGetValue(app, out var look)) looks[app] = look = new Look();
+        bool first = look.Asking == null;
+        if (look.Asking == null)
+        {
+            string knownKey = known.TryGetValue(app, out var k) ? k.key : "";
+            look.Since = DateTime.UtcNow;
+            look.Asking = app.Invoke(() => app.ReadState(knownKey)).ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : new PptState());
+        }
+        if (await Task.WhenAny(look.Asking, Task.Delay(first ? 1200 : 50)) == look.Asking)
+        {
+            var now = await look.Asking;
+            look.Asking = null;
+            return look.Last = now;
+        }
+        // Briefly busy (drawing a slide picture): nothing has changed as far as we know. Busy for long: it's stuck on something.
+        if (DateTime.UtcNow - look.Since < TimeSpan.FromSeconds(8)) return look.Last;
+        return look.Last = new PptState { Installed = true, Running = true, Stuck = true };
+    }
+
+    /** Runs a press in the slides program. If that can't start within 5 seconds it's dropped, so it doesn't fire much later. */
+    private static async Task<string?> PressAsync(ISlidesApp app, string cmd, int? slide)
+    {
+        int stage = 0; // 0 waiting, 1 running, 2 given up
+        var press = app.Invoke(() => Interlocked.CompareExchange(ref stage, 1, 0) == 0 ? app.Command(cmd, slide) : null);
+        if (await Task.WhenAny(press, Task.Delay(5000)) == press) return await press;
+        bool running = Interlocked.CompareExchange(ref stage, 2, 0) == 1;
+        // A big deck can take a while to open its slideshow; the phone sees it when it's there.
+        if (running && (cmd is "start" or "startHere" or "goto")) return null;
+        return $"{app.AppName} isn't answering. Close any pop-up it shows on the laptop, then try again.";
     }
 
     /**
@@ -182,7 +228,7 @@ public sealed class Presenter
         {
             var app = deck;
             bool ended = state.Ended;
-            error = await app.Invoke(() => app.Command(cmd, slide));
+            error = await PressAsync(app, cmd, slide);
             if (error == null && (cmd == "stop" || (cmd == "next" && ended))) endExpected = showing;
             if (error == null && cmd == "start" && ended) startedAt = Now(); // "Start" on the end screen: the talk again
         }
@@ -236,7 +282,8 @@ public sealed class Presenter
             ["startedAt"] = startedAt,
             ["host"] = Environment.MachineName,
             ["poll"] = null,
-            ["note"] = NeedsEditing
+            ["note"] = IsStuck ? $"{deck.AppName} isn't answering. Close any pop-up it shows on the laptop to see pictures and notes here."
+                : NeedsEditing
                 ? "PowerPoint opened this file in Protected View. Click Enable Editing on the laptop to see pictures and notes here." : "",
             ["sources"] = new Dictionary<string, object?>
             {

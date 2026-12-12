@@ -19,6 +19,8 @@ public sealed class PptState
     public bool Ended;
     /** PowerPoint only: the file is open read-only ("Protected View"), where it can't be controlled. */
     public bool ProtectedView;
+    /** It stopped answering, usually because it shows a pop-up. */
+    public bool Stuck;
     public string? Name;
     public string Key = "";
     public int Total;
