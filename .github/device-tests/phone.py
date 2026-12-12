@@ -165,7 +165,7 @@ asked = allow_everything()
 button = find('Allow', 'Continue', exact=True)
 if button: tap(button); asked += allow_everything()
 print('permission questions answered:', asked, flush=True)
-found = wait('Orange Guava', seconds=25)
+found = wait('Orange Guava, over', seconds=25)
 if found:
     check('The phone finds the laptop by itself', True); shot('found'); tap(found)
 else:
