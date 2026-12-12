@@ -72,7 +72,7 @@ def scroll(up=False):
     sh(f'input swipe {w//2} {b if up else a} {w//2} {a if up else b} 350'); time.sleep(0.8)
 
 
-def seek(*labels, tries=7):
+def seek(*labels, tries=16):
     """Looks for something, scrolling down like a person would."""
     for _ in range(tries):
         hit = find(*labels)
@@ -230,6 +230,7 @@ sh('wm size reset; wm density reset; settings put system font_scale 1.0')
 
 bad = crashes()
 check('No crashes', not bad, bad[:3])
+print('\n--- phone log\n' + adb('logcat', '-d', '-s', 'PPTierLan')[-4000:])
 print('\n--- laptop log\n' + open('laptop.log', encoding='utf-8').read()[-6000:])
 failed = [r for r in results if not r[1]]
 with open(os.environ.get('GITHUB_STEP_SUMMARY', os.devnull), 'a', encoding='utf-8') as f:

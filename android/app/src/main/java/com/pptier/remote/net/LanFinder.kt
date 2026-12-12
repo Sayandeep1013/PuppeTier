@@ -239,24 +239,27 @@ class LanFinder(private val context: Context, private val scope: CoroutineScope)
             .toString().toByteArray(Charsets.UTF_8)
         // A socket of its own, from the same port: when this Wi-Fi isn't the phone's main network (a hotspot without
         // internet, say), the answer has to be steered to it. Networks this phone shares itself need no steering.
-        runCatching {
+        // Two networks can use the same addresses (Wi-Fi and a cable to the same router): ask over each of them. The laptop
+        // calls once per number, however often it hears it.
+        for (network in networksOf(to.address).ifEmpty { listOf(null) }) runCatching {
             openUdp().use { socket ->
-                networkOf(to.address)?.let { n -> runCatching { n.bindSocket(socket) } }
+                network?.let { n -> runCatching { n.bindSocket(socket) } }
                 socket.send(DatagramPacket(msg, msg.size, to.address, to.port))
             }
+            Log.i(TAG, "asked the laptop to call, over ${network ?: "the main network"}")
         }.onFailure { Log.w(TAG, "couldn't ask the laptop to call: ${it.message}") }
     }
 
-    /** The Wi-Fi or cable network this address is on, or null (a hotspot or USB tethering made by this phone). */
+    /** The Wi-Fi or cable networks this address is on. None for a hotspot or USB tethering made by this phone. */
     @Suppress("DEPRECATION") // the replacement is a callback; this is a quick look
-    private fun networkOf(address: InetAddress): Network? {
-        val cm = connectivity ?: return null
+    private fun networksOf(address: InetAddress): List<Network> {
+        val cm = connectivity ?: return emptyList()
         return runCatching {
-            cm.allNetworks.firstOrNull { n ->
+            cm.allNetworks.filter { n ->
                 cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true &&
                     cm.getLinkProperties(n)?.linkAddresses.orEmpty().any { sameSubnet(it.address, address, it.prefixLength) }
             }
-        }.getOrNull()
+        }.getOrDefault(emptyList())
     }
 
     private suspend fun answer(s: Session) {
